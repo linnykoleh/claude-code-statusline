@@ -1,0 +1,78 @@
+"""Subagents of the current session: how many run, how many finished, their types, tokens and cost.
+
+Claude Code keeps them next to the session transcript:
+<session-id>/subagents/**/agent-<id>.meta.json  (agentType, description, finished)
+<session-id>/subagents/**/agent-<id>.jsonl      (the agent's own transcript)
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import Counter
+from pathlib import Path
+from typing import Dict, Optional
+
+from cc_statusline.pricing import Prices
+from cc_statusline.usage import Tokens, add_tokens, cost_of, parse_file, total_tokens
+
+RUNNING_SECONDS = 60  # an agent counts as running if its transcript changed this recently
+
+
+def agents_summary(transcript_path: Path, cache_dir: Path, prices: Prices, now: Optional[float] = None) -> Optional[dict]:
+    now = time.time() if now is None else now
+    sub = transcript_path.with_suffix("") / "subagents"
+    if not sub.is_dir():
+        return None
+    session_id = transcript_path.stem
+    cache_file = cache_dir / "agents" / f"{session_id}.json"
+    try:
+        cached: Dict[str, dict] = json.loads(cache_file.read_text())
+    except (OSError, ValueError):
+        cached = {}
+
+    entries: Dict[str, dict] = {}
+    tokens: Tokens = {}
+    types: Counter = Counter()
+    running = done = 0
+    for meta_path in sub.rglob("agent-*.meta.json"):
+        try:
+            meta = json.loads(meta_path.read_text())
+        except (OSError, ValueError):
+            continue
+        log = meta_path.with_name(meta_path.name.replace(".meta.json", ".jsonl"))
+        try:
+            st = log.stat()
+            key = [st.st_mtime_ns, st.st_size]
+        except OSError:
+            st, key = None, None
+        hit = cached.get(str(log))
+        if hit and hit.get("key") == key:
+            days = hit["days"]
+        else:
+            days = parse_file(log, session_id, now)["days"] if st else {}
+        entries[str(log)] = {"key": key, "days": days}
+        for t in days.values():
+            for model, counts in t.items():
+                add_tokens(tokens, model, counts)
+
+        types[meta.get("agentType") or "agent"] += 1
+        # "finished" is not always written, so a quiet transcript also counts as done
+        if meta.get("finished") is not True and st and now - st.st_mtime < RUNNING_SECONDS:
+            running += 1
+        else:
+            done += 1
+
+    if not entries:
+        return None
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(entries))
+    tmp.replace(cache_file)
+    return {
+        "running": running,
+        "done": done,
+        "types": types.most_common(),
+        "tokens": total_tokens(tokens),
+        "cost": cost_of(tokens, prices),
+    }
