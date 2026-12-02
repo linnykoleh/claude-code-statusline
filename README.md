@@ -137,4 +137,7 @@ mise run test         # or: uv run --group dev pytest -q
 echo '{}' | uv run cc-statusline
 ```
 
+Bump `__version__` in `src/cc_statusline/__init__.py` with each release: the installer then prints the version
+change, and `uv tool upgrade` picks it up without `--reinstall`.
+
 Code in `src/cc_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `agents.py` the agents line, `render.py` the text, `cli.py` rendering, background refresh and install.

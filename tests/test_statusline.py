@@ -1,12 +1,14 @@
+import io
 import json
 import re
+import shutil
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from cc_statusline import cli, render
+from cc_statusline import cli, pricing, render
 from cc_statusline.agents import agents_summary
 from cc_statusline.stats import burn_rate, months_ago, summarize
 from cc_statusline.usage import cost_of, parse_file, scan
@@ -54,6 +56,7 @@ def test_each_response_counts_once_and_copies_from_other_sessions_do_not(tmp_pat
 
 def test_scan_includes_subagents_and_reuses_cache(tmp_path):
     projects, cache, now = tmp_path / "projects", tmp_path / "cache", time.time()
+    cache.mkdir()
     write_jsonl(projects / "-code-payments-api" / f"{SID}.jsonl", [assistant("m1", now - 60)])
     write_jsonl(projects / "-code-payments-api" / SID / "subagents" / "agent-a1.jsonl", [assistant("m2", now - 50)])
     assert len(scan(projects, cache, now)) == 2
@@ -76,6 +79,7 @@ def test_summary_periods_and_average(tmp_path):
         assistant("days-ago-2", now - 5 * 86400),
         assistant("long-ago", now - 100 * 86400),
     ])
+    (tmp_path / "cache").mkdir()
     s = summarize(projects, tmp_path / "cache", PRICES, now)
     assert s["today"]["cost"] == pytest.approx(ONE_RESPONSE)
     assert s["last_30_days"]["cost"] == pytest.approx(3 * ONE_RESPONSE)
@@ -109,6 +113,7 @@ def test_agents_running_done_types_and_cost(tmp_path):
         write_jsonl(sub / f"agent-{name}.jsonl", [assistant(f"m-{name}", now - 5)])
         meta = {"agentType": kind} | ({"finished": finished} if finished else {})
         (sub / f"agent-{name}.meta.json").write_text(json.dumps(meta))
+    (tmp_path / "cache").mkdir()
     a = agents_summary(transcript, tmp_path / "cache", PRICES, now)
     assert (a["running"], a["done"]) == (2, 1)  # a1 says finished; a2 and a3 wrote seconds ago
     assert dict(a["types"]) == {"Explore": 2, "Plan": 1}
@@ -246,6 +251,62 @@ def test_install_and_uninstall_stop_on_a_config_file_that_is_not_valid_json(clau
     assert config.read_text() == '{"issue_url": "u",}'
     assert json.loads(settings.read_text())["statusLine"]["command"] == "my-hud"
     assert "config.json is not valid JSON" in capsys.readouterr().err
+
+
+def test_a_refresh_that_outlives_uninstall_does_not_bring_the_cache_back(claude_home, monkeypatch):
+    def summarize_while_uninstall_runs(*args, **kwargs):
+        shutil.rmtree(cli.CACHE_DIR)  # uninstall removes the cache while the refresh still works
+        return {"generated": 0}
+
+    monkeypatch.setattr(cli, "summarize", summarize_while_uninstall_runs)
+    monkeypatch.setattr(cli, "load_prices", lambda cache_dir: {})
+    assert cli.main(["refresh"]) == 0
+    assert not cli.CACHE_DIR.exists()
+
+
+def test_removing_the_cache_leaves_nothing_behind(claude_home):
+    (claude_home / "cache" / "agents").mkdir(parents=True)
+    (claude_home / "cache" / "summary.json").write_text("{}")
+    cli.remove_cache()
+    cli.remove_cache()  # and again, with nothing left
+    assert [p.name for p in claude_home.iterdir() if "cache" in p.name] == []
+
+
+def test_a_refresh_that_outlives_the_uninstalled_tool_removes_its_cache(claude_home, monkeypatch):
+    monkeypatch.setattr(cli, "summarize", lambda *a, **k: {"generated": 0})
+    monkeypatch.setattr(cli, "load_prices", lambda cache_dir: {})
+    assert cli.main(["refresh"]) == 0
+    assert (cli.CACHE_DIR / "summary.json").exists()  # the ordinary case keeps it
+    monkeypatch.setattr(cli.sys, "executable", str(claude_home / "gone" / "python"))  # uv removed our environment
+    assert cli.main(["refresh"]) == 0
+    assert not cli.CACHE_DIR.exists()
+
+
+def test_writers_do_not_create_a_missing_cache_folder(tmp_path, monkeypatch):
+    with pytest.raises(FileNotFoundError):
+        scan(tmp_path / "projects", tmp_path / "gone", time.time())
+    table = {"claude-x": {"input_cost_per_token": 1e-6}}
+    monkeypatch.delenv("CC_STATUSLINE_OFFLINE", raising=False)
+    monkeypatch.setattr(pricing.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(json.dumps(table).encode()))
+    assert pricing.load_prices(tmp_path / "gone") == {}
+    assert not (tmp_path / "gone").exists()
+    (tmp_path / "cache").mkdir()
+    assert pricing.load_prices(tmp_path / "cache")["claude-x"]["input"] == 1e-6
+
+
+def test_two_changes_in_the_same_second_keep_both_backups(claude_home, monkeypatch):
+    (claude_home / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud"}}))
+    monkeypatch.setattr(cli.time, "strftime", lambda fmt: "20261202-120000")
+    assert cli.main(["install"]) == 0
+    assert cli.main(["uninstall"]) == 0
+    assert len(list(claude_home.glob("settings.json.bak-*"))) == 2
+
+
+def test_install_says_when_an_earlier_status_line_stays_on_top(claude_home, capsys):
+    (claude_home / "config.json").write_text(json.dumps({"base_command": "my-hud"}))
+    assert cli.main(["install"]) == 0  # no status line now, but one saved from an earlier install
+    out = capsys.readouterr().out
+    assert "my-hud" in out and "base_command" in out
 
 
 def test_running_install_again_leaves_the_settings_file_alone(claude_home):

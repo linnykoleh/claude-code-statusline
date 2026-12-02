@@ -54,7 +54,7 @@ def _download(path: Path) -> None:
         for name, entry in table.items()
         if name.startswith("claude-") and isinstance(entry, dict)
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
+    # no mkdir: the refresh creates the cache folder when it starts, and an uninstall that removed it since wins
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(prices))
     tmp.replace(path)

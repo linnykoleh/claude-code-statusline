@@ -65,7 +65,7 @@ def agents_summary(transcript_path: Path, cache_dir: Path, prices: Prices, now: 
 
     if not entries:
         return None
-    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.parent.mkdir(exist_ok=True)  # only inside an existing cache folder: uninstall may have removed it
     tmp = cache_file.with_suffix(".tmp")
     tmp.write_text(json.dumps(entries))
     tmp.replace(cache_file)

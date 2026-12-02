@@ -140,8 +140,7 @@ def _git(cwd: str, *args: str) -> Optional[str]:
 
 
 def write_summary(path: Path, summary: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(".tmp")  # into the existing cache folder only: uninstall may have removed it
     tmp.write_text(json.dumps(summary))
     tmp.replace(path)
 
