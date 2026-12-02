@@ -149,7 +149,7 @@ def scan(projects_dir: Path, cache_dir: Path, now: Optional[float] = None) -> Di
         entries[str(path)] = {"key": key, "data": data}
         result[str(path)] = data
 
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    # no mkdir: the refresh creates the cache folder when it starts, and an uninstall that removed it since wins
     tmp = cache_file.with_suffix(".tmp")
     tmp.write_text(json.dumps({"version": CACHE_VERSION, "files": entries}))
     tmp.replace(cache_file)

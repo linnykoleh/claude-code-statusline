@@ -40,6 +40,7 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cc
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
 BASE_TIMEOUT = 5        # seconds for the status line you had before
+STALE_LOCK = 120        # seconds; an older refresh lock was left by a crashed run
 NESTED_ENV = "CC_STATUSLINE_NESTED"  # set for the status line you had before: a cc-statusline in it prints nothing
 
 
@@ -159,11 +160,12 @@ def spawn(*args: str) -> None:
 # --- background refreshes ---
 
 def locked(name: str, fn) -> int:
-    """Run fn unless another process is already doing the same refresh."""
+    """Run fn unless another process is already doing the same refresh. Only here is the cache folder created: the
+    writers do not create it, so a refresh that outlives an uninstall cannot bring the cache back."""
     lock = CACHE_DIR / f".{name}.lock"
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        if time.time() - lock.stat().st_mtime > 120:  # left over from a crashed run
+        if time.time() - lock.stat().st_mtime > STALE_LOCK:  # left over from a crashed run
             lock.rmdir()
     except OSError:
         pass
@@ -173,9 +175,31 @@ def locked(name: str, fn) -> int:
         return 0
     try:
         fn()
+    except FileNotFoundError:
+        if CACHE_DIR.exists():
+            raise
+        # the folder is gone: uninstall removed it while we ran, and our results go with it
     finally:
-        lock.rmdir()
+        try:
+            lock.rmdir()
+        except FileNotFoundError:
+            pass
+    if sys.executable and not os.path.exists(sys.executable):  # uv removed our environment while we ran
+        remove_cache()
     return 0
+
+
+def remove_cache() -> None:
+    """Remove the cache folder. It is renamed away first, in one step, so that a refresh writing at that moment finds
+    no folder instead of keeping the removal from finishing."""
+    gone = CACHE_DIR.with_name(f".{CACHE_DIR.name}-removed-{os.getpid()}")
+    try:
+        CACHE_DIR.rename(gone)
+    except FileNotFoundError:
+        return
+    except OSError:
+        gone = CACHE_DIR  # cannot rename it: remove it where it is
+    shutil.rmtree(gone, ignore_errors=True)
 
 
 def refresh_summary() -> None:
@@ -189,7 +213,7 @@ def refresh_agents(transcript: Path) -> None:
     path = CACHE_DIR / "agents" / f"{transcript.stem}.summary.json"
     if a is None:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(exist_ok=True)  # only inside an existing cache folder: uninstall may have removed it
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(a))
     tmp.replace(path)
@@ -234,7 +258,11 @@ def write_settings(settings: dict) -> None:
         pass
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
     if SETTINGS.exists():
-        backup = SETTINGS.with_name(f"settings.json.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup, n = SETTINGS.with_name(f"settings.json.bak-{stamp}"), 0
+        while backup.exists():  # a second change in the same second keeps the first backup
+            n += 1
+            backup = SETTINGS.with_name(f"settings.json.bak-{stamp}-{n}")
         shutil.copy2(SETTINGS, backup)
         print(f"Backed up {SETTINGS} to {backup}")
     SETTINGS.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
@@ -276,6 +304,9 @@ def install() -> int:
         cfg["base_command"] = current
     elif is_ours(cfg.get("base_command") or ""):
         del cfg["base_command"]  # it would run cc-statusline inside itself
+    elif cfg.get("base_command") and not current:
+        print(f"Your earlier status line stays on top: {short(cfg['base_command'])} "
+              f"(remove base_command from {config_path()} to hide it)")
     save_config(cfg)
     settings["statusLine"] = {**status_line, "type": "command", "command": me}  # keeps keys such as padding
     write_settings(settings)
@@ -302,5 +333,5 @@ def uninstall() -> int:
         write_settings(settings)
     elif current:
         print(f"Claude Code's status line is not cc-statusline, so it stays as it is: {short(current)}")
-    shutil.rmtree(CACHE_DIR, ignore_errors=True)
+    remove_cache()  # a refresh still running cannot write it back: see locked()
     return 0

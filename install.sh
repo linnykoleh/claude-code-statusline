@@ -25,7 +25,7 @@ has()  { command -v "$1" >/dev/null 2>&1; }
 # a uv that runs: mise's shim for uv is on PATH even where mise has no uv version for it to run
 uv_ok() { uv --version >/dev/null 2>&1; }
 
-[ $# -le 1 ] || die "Unknown option: $2. Usage: install.sh [--uninstall]"
+[ $# -le 1 ] || die "Too many arguments: $*. Usage: install.sh [--uninstall]"
 case "${1:-}" in
   '' | --uninstall) ;;
   -h | --help) echo "Usage: install.sh [--uninstall]   (without an option it installs or upgrades cc-statusline)"; exit 0 ;;
@@ -33,10 +33,19 @@ case "${1:-}" in
 esac
 
 ORIG_PATH="$PATH"   # the user's own PATH, to tell whether a new terminal finds what is installed here
-BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"   # where uv's installer puts uv
+BIN="$(printf '%s' "${XDG_BIN_HOME:-$HOME/.local/bin}" | tr -s /)"   # where uv's installer puts uv
+BIN="${BIN%/}"   # one spelling: HOME may end with a slash
 export PATH="$BIN:$PATH"
-# tools installed by mise are reachable through its shims; $BIN stays first, so a uv installed there wins
-if has mise; then export PATH="$BIN:$HOME/.local/share/mise/shims:$PATH"; fi
+MISE_SHIMS="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims"
+mise_active() {   # mise is set up in the user's shell, so a new terminal finds what it installs
+  has mise || return 1
+  [ -n "${MISE_SHELL:-}" ] && return 0
+  case ":$ORIG_PATH:" in *":$MISE_SHIMS:"* | *":$MISE_SHIMS/:"* | *"mise/shims:"* | *"mise/shims/:"*) return 0 ;; esac
+  return 1
+}
+# what mise installed is reachable through its shims, but only count it when a new terminal finds it too
+# (--uninstall also needs a uv that only mise has); $BIN stays first, so a uv installed there wins
+if mise_active || [ "${1:-}" = --uninstall ]; then export PATH="$BIN:$MISE_SHIMS:$PATH"; fi
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/cc-statusline"
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 
@@ -44,6 +53,25 @@ tool_version() {   # tool_version <package>: its version when uv has it installe
   # awk reads the whole list: with pipefail, `uv tool list | grep -q` fails when grep stops reading early
   uv_ok || return 0
   uv tool list 2>/dev/null | awk -v p="$1" '$1 == p { sub(/^v/, "", $2); print $2 }' || true
+}
+
+provides() {   # provides <package> <command>: whether uv has the package installed with that command
+  local commands
+  commands="$(uv_ok && uv tool list 2>/dev/null | awk -v p="$1" '!/^- / { here = ($1 == p) } here && /^- / { print $2 }' || true)"
+  case $'\n'"$commands"$'\n' in *$'\n'"$2"$'\n'*) return 0 ;; *) return 1 ;; esac
+}
+
+version_ge() {   # version_ge 0.2.0 0.1.9: true when the first version is the same or newer
+  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+    exit 0 }'
+}
+
+uninstall_tool() {   # uninstall_tool <package>: remove it with uv, also when its environment is broken and unlisted
+  local out
+  uv_ok || return 0
+  if out="$(uv tool uninstall "$1" 2>&1)"; then say "Removed $1"
+  else case "$out" in *"is not installed"*) ;; *) warn "Could not remove $1: $out" ;; esac; fi
 }
 
 remove_tool() {   # remove_tool <package> [message] [hint]: uninstall the package if uv has it
@@ -65,14 +93,16 @@ if [ "${1:-}" = "--uninstall" ]; then
     fi
     warn "cc-statusline was not found, so $SETTINGS was not changed and may still run it.$hint"
   fi
-  remove_tool "$PACKAGE"
-  remove_tool "$OLD_PACKAGE"
+  uninstall_tool "$PACKAGE"
+  if provides "$OLD_PACKAGE" cc-statusline; then remove_tool "$OLD_PACKAGE"; fi
   if has cc-statusline; then
-    if uv_ok; then
-      warn "Another cc-statusline is still installed: $(command -v cc-statusline). If pipx installed it: pipx uninstall $PACKAGE"
-    else
-      warn "uv could not be run, so cc-statusline is still installed: $(command -v cc-statusline). Once uv runs, remove it with: uv tool uninstall $PACKAGE"
-    fi
+    left="$(command -v cc-statusline)"
+    case "$(readlink "$left" 2>/dev/null || true)" in
+      *"/uv/tools/$PACKAGE/"*) warn "uv could not be run, so cc-statusline is still installed: $left. Once uv runs, remove it with: uv tool uninstall $PACKAGE" ;;
+      *"/uv/tools/$OLD_PACKAGE/"*) warn "uv could not be run, so the old package is still installed: $left. Once uv runs, remove it with: uv tool uninstall $OLD_PACKAGE" ;;
+      *"/pipx/venvs/$PACKAGE/"*) warn "cc-statusline is also installed with pipx: $left. Remove it with: pipx uninstall $PACKAGE" ;;
+      *) warn "Another program named cc-statusline is still installed: $left" ;;
+    esac
   fi
   if uv_ok; then say "Your settings stay in $CONFIG_DIR; uv stays installed."; else say "Your settings stay in $CONFIG_DIR."; fi
   exit 0
@@ -80,7 +110,7 @@ fi
 
 # 1. uv
 install_uv() {
-  if has mise && mise use -g uv@latest >/dev/null 2>&1 && hash -r && uv_ok; then say "uv: installed with mise"; return; fi
+  if mise_active && mise use -g uv@latest >/dev/null 2>&1 && hash -r && uv_ok; then say "uv: installed with mise"; return; fi
   if has brew && brew install uv >/dev/null 2>&1 && hash -r && uv_ok; then say "uv: installed with Homebrew"; return; fi
   has curl || die "curl is required to install uv. Install curl or uv (https://docs.astral.sh/uv/) and run this script again."
   say "uv: installing into $BIN"
@@ -110,7 +140,8 @@ elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$script_dir/pyproject.toml" ] \
 # An older uv has no --managed-python but takes --python-preference only-managed.
 python_flags=(--python-preference only-managed)
 case "$(uv tool install --help 2>/dev/null || true)" in *--managed-python*) python_flags=(--managed-python) ;; esac
-old="$(tool_version "$OLD_PACKAGE")"
+old=""   # the old package, or another one with the same name and command: the commands would clash
+if provides "$OLD_PACKAGE" cc-statusline; then old=1; fi
 before="$(tool_version "$PACKAGE")"
 say "Installing cc-statusline from $src"
 uv tool install --force --reinstall --quiet "${python_flags[@]}" "$src" \
@@ -118,7 +149,9 @@ uv tool install --force --reinstall --quiet "${python_flags[@]}" "$src" \
 after="$(tool_version "$PACKAGE")"
 if [ -z "$before" ]; then say "Installed cc-statusline $after"
 elif [ "$before" = "$after" ]; then say "cc-statusline $after reinstalled (already the latest version)"
-else say "Upgraded cc-statusline $before -> $after"; fi
+elif ! version_ge "$before" "$after"; then say "Upgraded cc-statusline $before -> $after"
+elif ! version_ge "$after" "$before"; then say "Downgraded cc-statusline $before -> $after"
+else say "Changed cc-statusline $before -> $after"; fi
 if [ -n "$old" ]; then
   # only once the new package is in place, so that a failed install leaves the old one working. Removing a
   # package removes its command too, and the command is the same, so it is linked again.
@@ -157,5 +190,14 @@ fi
 if [ "$(command -v uv)" = "$BIN/uv" ] && [ "$BIN" != "$bin_dir" ] && ! on_path "$BIN"; then
   warn "uv is in $BIN, which is not on your PATH. Add it to PATH in your shell's profile."
 fi
+# another program named cc-statusline: Claude Code runs this one by its full path, a terminal the first on PATH
+# (a pipe, not < <(...): macOS /bin/sh, for `curl ... | sh`, has no process substitution)
+if [ -n "$new_terminal" ]; then term_path="$bin_dir:$ORIG_PATH"; else term_path="$ORIG_PATH"; fi
+{ PATH="$term_path" type -a -P cc-statusline 2>/dev/null || true; } | while IFS= read -r other; do
+  if ! [ "$other" -ef "$cmd" ]; then
+    warn "Another program named cc-statusline is installed: $other. Claude Code runs $cmd; a terminal runs the one that comes first on PATH."
+    break
+  fi
+done
 say "Done. The new status line appears on Claude Code's next update (send a message, or restart it)."
 if [ -n "$new_terminal" ]; then say "To run cc-statusline yourself, open a new terminal."; fi
