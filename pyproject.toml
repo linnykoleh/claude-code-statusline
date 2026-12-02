@@ -1,16 +1,28 @@
 [project]
-name = "cc-statusline"
-version = "0.1.0"
-description = "A Claude Code status line: tokens and cost per day, month and half-year, burn rate, agents, lines changed and commits"
+name = "claude-code-statusline-cli"
+dynamic = ["version"]
+description = "cc-statusline: a Claude Code status line with tokens and cost per day, month and half-year, burn rate, agents, lines changed and commits"
 readme = "README.md"
 requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
+keywords = [
+    "claude-code", "claude", "anthropic", "ai-coding", "agentic-coding", "statusline", "status-line", "cli",
+    "terminal", "token-usage", "cost", "burn-rate", "subagents", "git", "developer-tools", "productivity",
+]
 classifiers = [
     "Environment :: Console",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
 ]
+
+[project.urls]
+Homepage = "https://github.com/linnykoleh/claude-code-statusline"
+Documentation = "https://github.com/linnykoleh/claude-code-statusline#readme"
+Repository = "https://github.com/linnykoleh/claude-code-statusline"
+Issues = "https://github.com/linnykoleh/claude-code-statusline/issues"
 
 [project.scripts]
 cc-statusline = "cc_statusline.cli:main"
@@ -19,8 +31,11 @@ cc-statusline = "cc_statusline.cli:main"
 dev = ["pytest>=8"]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]  # 1.27: PEP 639 license fields
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/cc_statusline/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cc_statusline"]

@@ -17,6 +17,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -38,6 +40,7 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cc
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
 BASE_TIMEOUT = 5        # seconds for the status line you had before
+NESTED_ENV = "CC_STATUSLINE_NESTED"  # set for the status line you had before: a cc-statusline in it prints nothing
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -69,6 +72,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 # --- rendering (runs on every status line update, must be fast) ---
 
 def render_statusline(raw: str) -> int:
+    if os.environ.get(NESTED_ENV):
+        return 0  # we run inside the status line shown above ours; the outer cc-statusline prints our lines once
     try:
         data = json.loads(raw or "{}")
     except ValueError:
@@ -113,7 +118,8 @@ def render_statusline(raw: str) -> int:
 
 def run_base(command: str, raw: str) -> str:
     try:
-        r = subprocess.run(["bash", "-c", command], input=raw, capture_output=True, text=True, timeout=BASE_TIMEOUT)
+        r = subprocess.run(["bash", "-c", command], input=raw, capture_output=True, text=True, timeout=BASE_TIMEOUT,
+                           env={**os.environ, NESTED_ENV: "1"})
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return r.stdout.rstrip("\n")
@@ -195,6 +201,23 @@ def own_command() -> str:
     return shutil.which("cc-statusline") or str(Path(sys.argv[0]).absolute())
 
 
+def is_ours(command: str) -> bool:
+    """Whether a status line command runs cc-statusline itself, by any path or by its bare name, also with
+    VAR=value words, or env, exec, command or nohup, in front of it."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    while words and (words[0] in ("env", "exec", "command", "nohup") or words[0].startswith("-")
+                     or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", words[0])):
+        words = words[1:]
+    return bool(words) and os.path.basename(os.path.expanduser(words[0])) == "cc-statusline"
+
+
+def short(command: str) -> str:
+    return command[:80] + ("…" if len(command) > 80 else "")
+
+
 def read_settings() -> dict:
     try:
         return json.loads(SETTINGS.read_text())
@@ -203,6 +226,12 @@ def read_settings() -> dict:
 
 
 def write_settings(settings: dict) -> None:
+    """Back up Claude Code's settings and write them; settings that would not change are left alone."""
+    try:
+        if SETTINGS.exists() and read_settings() == settings:
+            return
+    except ValueError:
+        pass
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
     if SETTINGS.exists():
         backup = SETTINGS.with_name(f"settings.json.bak-{time.strftime('%Y%m%d-%H%M%S')}")
@@ -211,20 +240,44 @@ def write_settings(settings: dict) -> None:
     SETTINGS.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
 
 
-def install() -> int:
+def load_settings_and_config() -> Optional[tuple]:
+    """Claude Code's settings and ours, or None, after saying which file to fix, when one cannot be read safely."""
     try:
         settings = read_settings()
+        if not isinstance(settings, dict):
+            raise ValueError
     except ValueError:
         print(f"{SETTINGS} is not valid JSON; fix it and run again.", file=sys.stderr)
+        return None
+    try:
+        cfg = load_config(strict=True)
+    except ValueError as e:
+        print(f"{e}; fix it and run again.", file=sys.stderr)
+        return None
+    return settings, cfg
+
+
+def status_line_of(settings: dict) -> dict:
+    status_line = settings.get("statusLine")
+    return status_line if isinstance(status_line, dict) else {}
+
+
+def install() -> int:
+    loaded = load_settings_and_config()
+    if loaded is None:
         return 1
+    settings, cfg = loaded
     me = own_command()
-    current = (settings.get("statusLine") or {}).get("command", "")
-    cfg = load_config()
-    if current and current != me and not cfg.get("base_command"):
+    status_line = status_line_of(settings)
+    current = status_line.get("command") or ""
+    if current and not is_ours(current):  # the status line you have now goes on top, replacing an older one
+        if cfg.get("base_command") != current:
+            print(f"Your current status line stays on top: {short(current)}")
         cfg["base_command"] = current
-        print(f"Your current status line stays on top: {current[:80]}{'…' if len(current) > 80 else ''}")
+    elif is_ours(cfg.get("base_command") or ""):
+        del cfg["base_command"]  # it would run cc-statusline inside itself
     save_config(cfg)
-    settings["statusLine"] = {"type": "command", "command": me}
+    settings["statusLine"] = {**status_line, "type": "command", "command": me}  # keeps keys such as padding
     write_settings(settings)
     print(f"Claude Code now uses {me} as its status line. Settings: {config_path()}")
     spawn("refresh")
@@ -232,19 +285,22 @@ def install() -> int:
 
 
 def uninstall() -> int:
-    try:
-        settings = read_settings()
-    except ValueError:
-        print(f"{SETTINGS} is not valid JSON; fix it and run again.", file=sys.stderr)
+    loaded = load_settings_and_config()
+    if loaded is None:
         return 1
-    cfg = load_config()
-    base = cfg.get("base_command")
-    if base:
-        settings["statusLine"] = {"type": "command", "command": base}
-        print(f"Restored your previous status line: {base[:80]}{'…' if len(base) > 80 else ''}")
-    else:
-        settings.pop("statusLine", None)
-        print("Removed the status line from Claude Code settings.")
-    write_settings(settings)
+    settings, cfg = loaded
+    status_line = status_line_of(settings)
+    current = status_line.get("command") or ""
+    base = cfg.get("base_command") or ""
+    if is_ours(current):
+        if base and not is_ours(base):
+            settings["statusLine"] = {**status_line, "type": "command", "command": base}
+            print(f"Restored your previous status line: {short(base)}")
+        else:
+            settings.pop("statusLine", None)
+            print("Removed the status line from Claude Code settings.")
+        write_settings(settings)
+    elif current:
+        print(f"Claude Code's status line is not cc-statusline, so it stays as it is: {short(current)}")
     shutil.rmtree(CACHE_DIR, ignore_errors=True)
     return 0

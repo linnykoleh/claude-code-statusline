@@ -24,10 +24,20 @@ def config_path() -> Path:
     return base / "cc-statusline" / "config.json"
 
 
-def load_config() -> dict:
+def load_config(strict: bool = False) -> dict:
+    """The settings, with every line on unless turned off. A file that is not a valid JSON object counts as empty,
+    or, with strict (before the file is written back), raises ValueError so that it is not overwritten."""
     try:
         cfg = json.loads(config_path().read_text())
+    except FileNotFoundError:
+        cfg = {}
     except (OSError, ValueError):
+        if strict:
+            raise ValueError(f"{config_path()} is not valid JSON")
+        cfg = {}
+    if not isinstance(cfg, dict):
+        if strict:
+            raise ValueError(f"{config_path()} is not a JSON object")
         cfg = {}
     lines = {name: True for name in LINES}
     lines.update(cfg.get("lines") or {})

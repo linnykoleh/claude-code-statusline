@@ -169,3 +169,92 @@ def test_install_without_settings_file(claude_home):
     assert cli.main(["install"]) == 0
     assert json.loads((claude_home / "settings.json").read_text())["statusLine"]["command"] == "/bin/cc-statusline"
 
+
+def test_a_status_line_that_runs_cc_statusline_is_ours():
+    for command in ("/home/me/.local/bin/cc-statusline", "cc-statusline", "~/.local/bin/cc-statusline --x",
+                    "/code/cc-statusline/.venv/bin/cc-statusline", "CC_STATUSLINE_OFFLINE=1 cc-statusline",
+                    "env -i CC_STATUSLINE_CONFIG=~/c.json /x/cc-statusline", "exec cc-statusline"):
+        assert cli.is_ours(command), command
+    for command in ("my-hud", "bash -c 'cc-statusline'", "node /opt/hud/cc-statusline.js", "", "echo 'unclosed",
+                    "FOO=1 my-hud", "env my-hud", "cc-statusline-wrapper"):
+        assert not cli.is_ours(command), command
+
+
+def test_install_never_puts_cc_statusline_above_itself(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    # an earlier install wrote cc-statusline by another path, e.g. from a project's .venv
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/code/x/.venv/bin/cc-statusline"}}))
+    assert cli.main(["install"]) == 0
+    assert "base_command" not in json.loads(config.read_text())
+
+    config.write_text(json.dumps({"base_command": "~/.local/bin/cc-statusline", "issue_url": "u"}))  # already broken
+    assert cli.main(["install"]) == 0
+    cfg = json.loads(config.read_text())
+    assert "base_command" not in cfg and cfg["issue_url"] == "u"
+
+
+def test_cc_statusline_inside_the_base_status_line_prints_nothing(claude_home, monkeypatch, capsys):
+    assert cli.run_base(f'printf %s "${cli.NESTED_ENV}"', "{}") == "1"
+    (claude_home / "config.json").write_text(json.dumps({"base_command": "echo BASE"}))
+    monkeypatch.setenv(cli.NESTED_ENV, "1")
+    assert cli.render_statusline("{}") == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_install_puts_the_status_line_you_have_now_on_top(claude_home, capsys):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    config.write_text(json.dumps({"base_command": "old-hud"}))  # left from an earlier install
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "new-hud", "padding": 0}}))
+    assert cli.main(["install"]) == 0
+    assert json.loads(config.read_text())["base_command"] == "new-hud"
+    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "/bin/cc-statusline", "padding": 0}
+    assert "new-hud" in capsys.readouterr().out
+
+
+def test_uninstall_leaves_a_status_line_that_is_not_cc_statusline(claude_home):
+    settings = claude_home / "settings.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud"}}))
+    assert cli.main(["install"]) == 0
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "other-hud"}}))  # switched since
+    backups = set(claude_home.glob("settings.json.bak-*"))
+    (claude_home / "cache").mkdir(exist_ok=True)
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"]["command"] == "other-hud"
+    assert set(claude_home.glob("settings.json.bak-*")) == backups
+    assert not (claude_home / "cache").exists()
+
+
+def test_uninstall_restores_the_status_line_with_its_other_keys(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud", "padding": 2}}))
+    assert cli.main(["install"]) == 0
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud", "padding": 2}
+
+    assert cli.main(["install"]) == 0
+    config.write_text(json.dumps({"base_command": "cc-statusline"}))  # a base that would run us: removed instead
+    assert cli.main(["uninstall"]) == 0
+    assert "statusLine" not in json.loads(settings.read_text())
+
+
+def test_install_and_uninstall_stop_on_a_config_file_that_is_not_valid_json(claude_home, capsys):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    config.write_text('{"issue_url": "u",}')
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud"}}))
+    assert cli.main(["install"]) == 1
+    assert cli.main(["uninstall"]) == 1
+    assert config.read_text() == '{"issue_url": "u",}'
+    assert json.loads(settings.read_text())["statusLine"]["command"] == "my-hud"
+    assert "config.json is not valid JSON" in capsys.readouterr().err
+
+
+def test_running_install_again_leaves_the_settings_file_alone(claude_home):
+    settings = claude_home / "settings.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud"}}))
+    assert cli.main(["install"]) == 0
+    written, backups = settings.stat().st_mtime_ns, list(claude_home.glob("settings.json.bak-*"))
+    time.sleep(0.01)
+    assert cli.main(["install"]) == 0
+    assert settings.stat().st_mtime_ns == written
+    assert list(claude_home.glob("settings.json.bak-*")) == backups
+
