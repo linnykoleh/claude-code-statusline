@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from cc_statusline.pricing import Prices
-from cc_statusline.usage import Tokens, add_tokens, cost_of, parse_file, total_tokens
+from cc_statusline.usage import Tokens, add_tokens, cost_of, parse_file, parse_ts, total_tokens
 
 RUNNING_SECONDS = 60  # an agent counts as running if its transcript changed this recently
 
@@ -35,6 +35,7 @@ def agents_summary(transcript_path: Path, cache_dir: Path, prices: Prices, now: 
     tokens: Tokens = {}
     types: Counter = Counter()
     running = done = 0
+    active = []
     for meta_path in sub.rglob("agent-*.meta.json"):
         try:
             meta = json.loads(meta_path.read_text())
@@ -60,6 +61,8 @@ def agents_summary(transcript_path: Path, cache_dir: Path, prices: Prices, now: 
         # "finished" is not always written, so a quiet transcript also counts as done
         if meta.get("finished") is not True and st and now - st.st_mtime < RUNNING_SECONDS:
             running += 1
+            active.append({"type": meta.get("agentType") or "agent", "description": meta.get("description") or "",
+                           "start": started(log) or st.st_mtime})
         else:
             done += 1
 
@@ -75,4 +78,21 @@ def agents_summary(transcript_path: Path, cache_dir: Path, prices: Prices, now: 
         "types": types.most_common(),
         "tokens": total_tokens(tokens),
         "cost": cost_of(tokens, prices),
+        "active": sorted(active, key=lambda x: x["start"]),
     }
+
+
+def started(log: Path) -> Optional[float]:
+    """When an agent started: the time of the first record in its transcript."""
+    try:
+        with log.open(encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    ts = parse_ts(json.loads(line).get("timestamp"))
+                except (ValueError, AttributeError):
+                    continue
+                if ts is not None:
+                    return ts
+    except OSError:
+        pass
+    return None

@@ -9,7 +9,7 @@
 #   2. Installs the cc-statusline command with `uv tool install` into its own environment, with a Python that uv
 #      downloads itself: neither Python nor git has to be on the computer.
 #   3. Runs `cc-statusline install`: makes it Claude Code's status line (backing up ~/.claude/settings.json first)
-#      and keeps the status line you had on top.
+#      and keeps the status line you had, for --uninstall to put back.
 #   4. Puts the folder of the cc-statusline command on PATH, if it is not there yet.
 # Running it again upgrades cc-statusline to the latest version.
 set -euo pipefail
@@ -88,8 +88,10 @@ if [ "${1:-}" = "--uninstall" ]; then
   if [ -n "$cmd" ]; then "$cmd" uninstall
   elif grep -qs cc-statusline "$SETTINGS"; then
     hint=""
-    if grep -qs '"base_command"' "$CONFIG_DIR/config.json"; then
-      hint=" The status line you had before is base_command in $CONFIG_DIR/config.json."
+    if grep -qs '"previous_command": *"[^"]' "$CONFIG_DIR/config.json"; then
+      hint=" The status line you had before is previous_command in $CONFIG_DIR/config.json."
+    elif ! grep -qs '"previous_command"' "$CONFIG_DIR/config.json" && grep -qs '"base_command"' "$CONFIG_DIR/config.json"; then
+      hint=" The status line you had before is base_command in $CONFIG_DIR/config.json."  # kept there by 0.1.0
     fi
     warn "cc-statusline was not found, so $SETTINGS was not changed and may still run it.$hint"
   fi
