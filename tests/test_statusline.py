@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from cc_statusline import cli, pricing, render
+from cc_statusline import cli, pricing, render, session
 from cc_statusline.agents import agents_summary
 from cc_statusline.stats import burn_rate, months_ago, summarize
 from cc_statusline.usage import cost_of, parse_file, scan
@@ -109,16 +109,161 @@ def test_agents_running_done_types_and_cost(tmp_path):
     now = time.time()
     transcript = write_jsonl(tmp_path / "p" / f"{SID}.jsonl", [])
     sub = transcript.with_suffix("") / "subagents"
-    for name, kind, finished in [("a1", "Explore", True), ("a2", "Explore", None), ("a3", "Plan", None)]:
-        write_jsonl(sub / f"agent-{name}.jsonl", [assistant(f"m-{name}", now - 5)])
-        meta = {"agentType": kind} | ({"finished": finished} if finished else {})
+    for name, kind, finished, ago in [("a1", "Explore", True, 30), ("a2", "Explore", None, 20), ("a3", "Plan", None, 5)]:
+        write_jsonl(sub / f"agent-{name}.jsonl", [assistant(f"m-{name}", now - ago)])
+        meta = {"agentType": kind, "description": f"Task {name}"} | ({"finished": finished} if finished else {})
         (sub / f"agent-{name}.meta.json").write_text(json.dumps(meta))
     (tmp_path / "cache").mkdir()
     a = agents_summary(transcript, tmp_path / "cache", PRICES, now)
     assert (a["running"], a["done"]) == (2, 1)  # a1 says finished; a2 and a3 wrote seconds ago
+    assert [(x["type"], x["description"], int(now - x["start"])) for x in a["active"]] == [  # whole seconds
+        ("Explore", "Task a2", 20), ("Plan", "Task a3", 5)]  # the running ones, oldest first
     assert dict(a["types"]) == {"Explore": 2, "Plan": 1}
     assert a["cost"] == pytest.approx(3 * ONE_RESPONSE)
     assert agents_summary(transcript, tmp_path / "cache", PRICES, now + 120)["running"] == 0
+
+
+# --- the session: tools, todos, name, tokens ---
+
+def tool_use(tool_id, name, ts, session_id=SID, **inp):
+    return {"type": "assistant", "sessionId": session_id, "timestamp": iso(ts),
+            "message": {"id": f"m-{tool_id}", "content": [{"type": "tool_use", "id": tool_id, "name": name, "input": inp}]}}
+
+
+def tool_result(tool_id, ts, error=False):
+    return {"type": "user", "sessionId": SID, "timestamp": iso(ts),
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": error}]}}
+
+
+def test_session_tools_running_and_done(tmp_path):
+    now = time.time()
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [
+        tool_use("t1", "Read", now - 9, file_path="/code/payments/refund.py"), tool_result("t1", now - 8),
+        tool_use("t2", "Read", now - 7, file_path="/code/payments/api.py"), tool_result("t2", now - 6, error=True),
+        tool_use("t3", "Bash", now - 5, command="pytest tests/test_refund.py -q\nmore"),
+        tool_use("t4", "Agent", now - 4, subagent_type="Explore", description="Find it"),
+        tool_use("t5", "TodoWrite", now - 3, todos=[]),
+    ])
+    s = session.read(t, SID)
+    assert s["counts"] == {"Read": 2}
+    assert [(r["name"], r["target"]) for r in s["running"].values()] == [("Bash", "pytest tests/test_refund.py -q")]
+
+
+def test_session_todos_and_tasks(tmp_path):
+    now = time.time()
+    todos = [{"content": "Write the test", "status": "completed", "activeForm": "Writing the test"},
+             {"content": "Add the retry limit", "status": "in_progress", "activeForm": "Adding the retry limit"},
+             {"content": "Update the docs", "status": "pending", "activeForm": "Updating the docs"}]
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [tool_use("t1", "TodoWrite", now, todos=todos)])
+    assert [(x["content"], x["status"]) for x in session.read(t, SID)["todos"]] == [
+        ("Write the test", "completed"), ("Add the retry limit", "in_progress"), ("Update the docs", "pending")]
+
+    t = write_jsonl(tmp_path / "tasks.jsonl", [
+        tool_use("c1", "TaskCreate", now, sessionId=None, subject="Plan the change"),
+        tool_use("c2", "TaskCreate", now, subject="Make the change"),
+        tool_use("u1", "TaskUpdate", now, taskId="1", status="completed"),
+        tool_use("u2", "TaskUpdate", now, taskId="2", status="in_progress"),
+    ])
+    assert [(x["content"], x["status"]) for x in session.read(t, SID)["todos"]] == [
+        ("Plan the change", "completed"), ("Make the change", "in_progress")]
+
+
+def test_session_name_and_tokens(tmp_path):
+    now = time.time()
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [
+        {"type": "custom-title", "customTitle": "First name", "sessionId": SID},
+        assistant("m1", now - 60), assistant("m1", now - 59),  # one response, logged twice
+        assistant("m9", now - 50, session_id="another-session"),  # copied from the session this one came from
+        {"type": "custom-title", "customTitle": "Refund retries", "sessionId": SID},
+    ])
+    s = session.read(t, SID)
+    assert s["title"] == "Refund retries"
+    assert s["tokens"] == [10, 100, 1000, 5000]  # input, output, cache written, cache read
+
+
+def test_session_reads_only_what_was_added(tmp_path):
+    now = time.time()
+    t = tmp_path / f"{SID}.jsonl"
+    records = [tool_use("t1", "Read", now - 9, file_path="/a.py"), tool_result("t1", now - 8),
+               assistant("m1", now - 7), tool_use("t2", "Grep", now - 6, pattern="retry")]
+    write_jsonl(t, records[:2])
+    first = session.read(t, SID)
+    with t.open("a") as f:
+        f.write("\n".join(json.dumps(r) for r in records[2:]) + "\n" + '{"type": "assist')  # the last record is half written
+    second = session.read(t, SID, first)
+    assert second["offset"] == t.stat().st_size - len('{"type": "assist')
+    full = session.read(write_jsonl(tmp_path / "all.jsonl", records), SID)
+    for key in ("counts", "running", "tokens"):
+        assert second[key] == full[key]
+
+
+def test_session_reads_a_long_transcript_in_chunks(tmp_path, monkeypatch):
+    now = time.time()
+    todos = [{"content": "Add the retry limit", "status": "in_progress", "activeForm": ""}]
+    records = ([{"type": "custom-title", "customTitle": "Refund retries", "sessionId": SID},
+                tool_use("t0", "TodoWrite", now - 99, todos=todos)]
+               + [r for i in range(50) for r in (tool_use(f"f{i}", "Read", now - 90, file_path=f"/x{i}.py"),
+                                                  tool_result(f"f{i}", now - 89))]
+               + [tool_use("t9", "Bash", now - 1, command="ls")])
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", records)
+    monkeypatch.setattr(session, "CHUNK", 300)  # smaller than many records
+    s = session.read(t, SID)
+    assert s["title"] == "Refund retries" and s["todos"][0]["content"] == "Add the retry limit"
+    assert s["counts"] == {"Read": 50} and list(s["running"]) == ["t9"]
+    assert s["offset"] == t.stat().st_size
+
+
+def test_session_skips_records_it_cannot_read(tmp_path):
+    now = time.time()
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [
+        tool_use("t1", "Bash", now - 3, command=" \n"),  # only whitespace
+        {"type": "assistant", "sessionId": SID, "message": "not an object"},
+        {"type": "user", "sessionId": SID, "message": {"content": [{"type": "tool_result"}, "text"]}},
+        tool_use("t2", "Read", now - 1, file_path="/a.py"),
+    ])
+    s = session.read(t, SID)
+    assert s["offset"] == t.stat().st_size
+    assert [(r["name"], r["target"]) for r in s["running"].values()] == [("Bash", ""), ("Read", "a.py")]
+
+
+def test_session_speed_of_the_last_response(tmp_path):
+    base = int(time.time()) - 60
+
+    def block(ts, msg_id, out):  # Claude Code writes one record per block of a response, all with its usage
+        return {"type": "assistant", "sessionId": SID, "timestamp": iso(ts), "requestId": f"r-{msg_id}",
+                "message": {"id": msg_id, "model": "claude-opus-5-5", "usage": dict(USAGE, output_tokens=out),
+                            "content": []}}
+
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [
+        tool_result("t0", base),
+        {"type": "attachment", "sessionId": SID, "timestamp": iso(base + 3)},  # written while the response runs
+        block(base + 4, "m1", 420), block(base + 10, "m1", 420),  # 420 tokens in 10 s
+    ])
+    s = session.read(t, SID)
+    assert session.speed(s, base + 11) == pytest.approx(42.0)
+    assert session.speed(s, base + 10 + 600) is None  # the last response is long over
+    with t.open("a") as f:
+        f.write(json.dumps(tool_result("t1", base + 20)) + "\n" + json.dumps(block(base + 25, "m2", 1000)) + "\n")
+    assert session.speed(session.read(t, SID, s), base + 26) == pytest.approx(200.0)  # timed from the tool result
+
+
+def test_session_tasks_follow_the_ids_claude_code_gives_them(tmp_path):
+    now = time.time()
+
+    def result(tool_id, text, error=False):
+        return {"type": "user", "sessionId": SID, "timestamp": iso(now),
+                "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": error,
+                                         "content": [{"type": "text", "text": text}]}]}}
+
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [
+        tool_use("c1", "TaskCreate", now, subject="Plan"), result("c1", "Task #4 created successfully: Plan"),
+        tool_use("c2", "TaskCreate", now, subject="Broken"), result("c2", "InputValidationError", error=True),
+        tool_use("c3", "TaskCreate", now, subject="Build"), result("c3", "Task #5 created successfully: Build"),
+        tool_use("u1", "TaskUpdate", now, taskId="4", status="completed"),
+        tool_use("u2", "TaskUpdate", now, taskId="5", status="in_progress"),
+    ])
+    todos = session.read(t, SID)["todos"]
+    assert plain(render.todos_line(todos)) == "▸ Build (1/2)"
 
 
 # --- render ---
@@ -135,11 +280,151 @@ def test_formatting():
     assert render.fmt_usd(None) == "$?"
 
 
-def test_work_line_links_the_issue_key_from_the_branch():
-    line = render.work_line("PAY-512-refund-retries", 97, 37, 3, "https://tracker.test/browse/{key}")
-    assert plain(line) == "PAY-512 │ +97 −37 │ 3 commits today"
+def test_small_token_counts_and_durations():
+    assert render.fmt_tokens(592) == "592"
+    assert [render.fmt_duration(s) for s in (45, 14 * 60 + 5, 2 * 3600 + 14 * 60, 3 * 86400 + 4 * 3600 + 9)] == [
+        "45s", "14m", "2h 14m", "3d 4h"]
+    assert render.fmt_duration(72, seconds=True) == "1m 12s"
+    assert render.fmt_duration(25 * 3600 + 27 * 60, days=False) == "25h 27m"
+
+
+def test_session_line_links_the_issue_key_in_the_branch():
+    line = render.session_line("Opus 5.5", "payments-api", "PAY-512-refund-retries", True, "Refund retries",
+                               2 * 3600 + 14 * 60, 12.4, 42.3, "https://tracker.test/browse/{key}")
+    assert plain(line) == "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s"
     assert "https://tracker.test/browse/PAY-512" in line
-    assert plain(render.work_line("main", 0, 0, 1)) == "+0 −0 │ 1 commit today"
+    assert plain(render.session_line("Sonnet 4.6", "notes", "", False, "", None, None, None)) == "[Sonnet 4.6] │ notes"
+    assert "⏱ 25h 27m" in plain(render.session_line("", "", "", False, "", 25 * 3600 + 27 * 60, None, None))
+
+
+def test_context_line_colours_by_how_full_it_is():
+    now = 1_000_000.0
+    line = render.context_line(61, {"used_percentage": 28, "resets_at": now + 2 * 3600 + 45 * 60},
+                               {"used_percentage": 38, "resets_at": now + 3 * 86400 + 4 * 3600}, now)
+    assert plain(line) == ("Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m)"
+                           " │ Week ████░░░░░░ 38% (resets in 3d 4h)")
+    assert f"{render.YELLOW}61%" in line and f"{render.BLUE}28%" in line
+    assert f"{render.GREEN}30%" in render.context_line(30, None, None, now)
+    assert f"{render.RED}85%" in render.context_line(85, None, {"used_percentage": 95}, now)
+    assert f"{render.RED}95%" in render.context_line(None, None, {"used_percentage": 95}, now)
+    assert render.context_line(None, None, None, now) is None
+
+
+def test_tools_line_shows_what_runs_and_what_ran_most():
+    now = time.time()
+    running = {"t0": {"name": "Read", "target": "old.py", "start": iso(now - 3600)},  # left from long ago
+               "t1": {"name": "Edit", "target": "refund.py", "start": iso(now - 5)},
+               "t2": {"name": "Bash", "target": "pytest", "start": iso(now - 3)}}
+    counts = {"Read": 6, "Bash": 4, "Grep": 2, "Write": 1, "Glob": 1}
+    assert plain(render.tools_line(running, counts, now)) == (
+        "◐ Edit: refund.py │ ◐ Bash: pytest │ ✓ Read ×6 │ ✓ Bash ×4 │ ✓ Grep ×2 │ ✓ Glob ×1")
+    assert render.tools_line({}, {}, now) is None
+    assert plain(render.tools_line({}, {"mcp__claude_ai_Jira__jira_search": 3}, now)) == "✓ jira_search ×3"
+
+
+def test_agents_line_names_the_running_agent():
+    now = time.time()
+    a = {"running": 2, "done": 4, "types": [["Explore", 3], ["Plan", 2]], "tokens": 1_800_000, "cost": 4.2,
+         "active": [{"type": "Explore", "description": "Finding the retry code", "start": now - 72}]}
+    assert plain(render.agents_line(a, now)) == (
+        "Agents: ◐ Explore: Finding the retry code (1m 12s) +1 running · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20")
+    a.update(running=0, active=[])
+    assert plain(render.agents_line(a, now)) == "Agents: 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20"
+
+
+def test_todos_line():
+    todos = [{"content": "Write the test", "status": "completed", "active": ""},
+             {"content": "Add the retry limit", "status": "in_progress", "active": "Adding the retry limit"},
+             {"content": "Update the docs", "status": "pending", "active": ""}]
+    assert plain(render.todos_line(todos)) == "▸ Add the retry limit (1/3)"
+    assert plain(render.todos_line([dict(t, status="completed") for t in todos])) == "✓ All done (3/3)"
+    assert plain(render.todos_line(todos[2:])) == "▸ Update the docs (0/1)"
+    assert render.todos_line([]) is None
+    assert plain(render.todos_line(todos[:1] + [dict(todos[1], status="deleted")])) == "✓ All done (1/1)"
+
+
+def test_long_text_is_cut_so_that_what_follows_it_stays_visible():
+    long = "Make every refund idempotent across all the payment providers and the ledger\nand more"
+    line = plain(render.todos_line([{"content": long, "status": "in_progress"}]))
+    assert line.endswith("(0/1)") and "\n" not in line and "…" in line and len(line) < 70
+    session = plain(render.session_line("Opus", "p", "feature/" + "x" * 80, False, long, 60, None, None))
+    assert "…" in session and session.endswith("⏱ 1m") and len(session) < 120
+
+
+def test_work_line_with_the_session_tokens():
+    line = render.work_line(97, 37, 3, [12_000, 210_000, 200_000, 1_500_000])
+    assert plain(line) == "+97 −37 │ 3 commits today │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)"
+    assert plain(render.work_line(0, 0, 1, None)) == "+0 −0 │ 1 commit today"
+
+
+def test_usage_week_and_burn_lines_in_colour():
+    s = {"today": {"tokens": 42e6, "cost": 21.0}, "avg_day_cost": 16.0,
+         "last_30_days": {"tokens": 610e6, "cost": 340.0}, "last_6_months": {"tokens": 2.4e9, "cost": 1300.0},
+         "commits_week": {"commits": 9, "repos": 3}, "week": {"cost": 58.0},
+         "burn": {"per_hour": 6.0, "projected": 27.0, "ends": time.time() + 3600}}
+    line = render.usage_line(s)
+    assert plain(line) == "Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k"
+    assert f"{render.YELLOW}(1.3× avg)" in line and f"{render.CYAN}42M" in line
+    assert plain(render.week_line(s)) == "This week: 9 commits · 3 repos · $58"
+    assert plain(render.burn_line(s)).startswith("Burn $6.00/h → ~$27 by ")
+
+
+# --- rendering everything ---
+
+def git(repo, *args):
+    import subprocess
+    subprocess.run(["git", "-C", str(repo), "-c", "user.email=dev@example.com", "-c", "user.name=Dev", *args],
+                   check=True, capture_output=True)
+
+
+def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    now = time.time()
+    repo = claude_home / "payments-api"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "PAY-512-refund-retries")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "start")
+    (repo / "refund.py").write_text("retries = 3\n")  # not committed yet: the branch gets a *
+    transcript = write_jsonl(claude_home / "projects" / "p" / f"{SID}.jsonl", [
+        {"type": "custom-title", "customTitle": "Refund retries", "sessionId": SID},
+        tool_use("t1", "Read", now - 9, file_path="/x/refund.py"), tool_result("t1", now - 8),
+        assistant("m1", now - 5),
+        tool_use("t2", "Edit", now - 2, file_path="/x/refund.py"),
+        tool_use("t3", "TodoWrite", now - 1, todos=[{"content": "Add the retry limit", "status": "in_progress"}]),
+    ])
+    (claude_home / "cache").mkdir()
+    data = {"model": {"display_name": "Opus 5.5"}, "session_id": SID, "transcript_path": str(transcript),
+            "workspace": {"current_dir": str(repo), "project_dir": str(repo)},
+            "cost": {"total_cost_usd": 12.4, "total_duration_ms": 8_040_000, "total_lines_added": 97,
+                     "total_lines_removed": 37},
+            "context_window": {"used_percentage": 61, "context_window_size": 200_000},
+            "rate_limits": {"five_hour": {"used_percentage": 28, "resets_at": now + 9930},
+                            "seven_day": {"used_percentage": 38, "resets_at": now + 273_630}}}
+    assert cli.render_statusline(json.dumps(data)) == 0
+    assert [plain(line) for line in capsys.readouterr().out.splitlines()] == [
+        "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 33 tok/s",
+        "Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m) │ Week ████░░░░░░ 38% (resets in 3d 4h)",
+        "◐ Edit: refund.py │ ✓ Read ×1",
+        "▸ Add the retry limit (0/1)",
+        "+97 −37 │ Tokens 6k (in 10 · out 100 · cache 6k)",
+    ]
+    assert (claude_home / "cache" / "sessions" / f"{SID}.json").exists()  # the next update reads only what is new
+
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"tools": False, "todos": False, "context": False}}))
+    cli.render_statusline(json.dumps(data))
+    assert len(capsys.readouterr().out.splitlines()) == 2
+
+
+def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):
+    import subprocess
+
+    def slow_status(cmd, **kwargs):
+        if "status" in cmd:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, stdout="PAY-512-refund-retries\n", stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", slow_status)
+    assert cli.git_status(str(tmp_path)) == ("PAY-512-refund-retries", False)
 
 
 # --- install / uninstall ---
@@ -154,17 +439,18 @@ def claude_home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_install_keeps_the_old_status_line_on_top_and_uninstall_restores_it(claude_home):
+def test_install_keeps_the_old_status_line_for_uninstall(claude_home):
     settings = claude_home / "settings.json"
     settings.write_text(json.dumps({"model": "opus", "statusLine": {"type": "command", "command": "my-hud"}}))
 
     assert cli.main(["install"]) == 0
     assert json.loads(settings.read_text()) == {"model": "opus", "statusLine": {"type": "command", "command": "/bin/cc-statusline"}}
-    assert json.loads((claude_home / "config.json").read_text())["base_command"] == "my-hud"
+    cfg = json.loads((claude_home / "config.json").read_text())
+    assert cfg["previous_command"] == "my-hud" and "base_command" not in cfg  # kept, not shown above ours
     assert list(claude_home.glob("settings.json.bak-*"))
 
-    assert cli.main(["install"]) == 0  # running it again does not wrap itself
-    assert json.loads((claude_home / "config.json").read_text())["base_command"] == "my-hud"
+    assert cli.main(["install"]) == 0  # running it again does not save itself
+    assert json.loads((claude_home / "config.json").read_text())["previous_command"] == "my-hud"
 
     assert cli.main(["uninstall"]) == 0
     assert json.loads(settings.read_text())["statusLine"]["command"] == "my-hud"
@@ -190,12 +476,13 @@ def test_install_never_puts_cc_statusline_above_itself(claude_home):
     # an earlier install wrote cc-statusline by another path, e.g. from a project's .venv
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/code/x/.venv/bin/cc-statusline"}}))
     assert cli.main(["install"]) == 0
-    assert "base_command" not in json.loads(config.read_text())
+    assert not json.loads(config.read_text())["previous_command"]  # nothing of ours is kept to put back
 
-    config.write_text(json.dumps({"base_command": "~/.local/bin/cc-statusline", "issue_url": "u"}))  # already broken
+    config.write_text(json.dumps({"base_command": "~/.local/bin/cc-statusline", "previous_command": "cc-statusline",
+                                  "issue_url": "u"}))  # already broken
     assert cli.main(["install"]) == 0
     cfg = json.loads(config.read_text())
-    assert "base_command" not in cfg and cfg["issue_url"] == "u"
+    assert "base_command" not in cfg and not cfg["previous_command"] and cfg["issue_url"] == "u"
 
 
 def test_cc_statusline_inside_the_base_status_line_prints_nothing(claude_home, monkeypatch, capsys):
@@ -206,12 +493,12 @@ def test_cc_statusline_inside_the_base_status_line_prints_nothing(claude_home, m
     assert capsys.readouterr().out == ""
 
 
-def test_install_puts_the_status_line_you_have_now_on_top(claude_home, capsys):
+def test_install_keeps_the_status_line_you_have_now(claude_home, capsys):
     settings, config = claude_home / "settings.json", claude_home / "config.json"
-    config.write_text(json.dumps({"base_command": "old-hud"}))  # left from an earlier install
+    config.write_text(json.dumps({"previous_command": "old-hud"}))  # left from an earlier install
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "new-hud", "padding": 0}}))
     assert cli.main(["install"]) == 0
-    assert json.loads(config.read_text())["base_command"] == "new-hud"
+    assert json.loads(config.read_text())["previous_command"] == "new-hud"
     assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "/bin/cc-statusline", "padding": 0}
     assert "new-hud" in capsys.readouterr().out
 
@@ -237,7 +524,7 @@ def test_uninstall_restores_the_status_line_with_its_other_keys(claude_home):
     assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud", "padding": 2}
 
     assert cli.main(["install"]) == 0
-    config.write_text(json.dumps({"base_command": "cc-statusline"}))  # a base that would run us: removed instead
+    config.write_text(json.dumps({"previous_command": "cc-statusline"}))  # would bring us back: removed instead
     assert cli.main(["uninstall"]) == 0
     assert "statusLine" not in json.loads(settings.read_text())
 
@@ -302,11 +589,40 @@ def test_two_changes_in_the_same_second_keep_both_backups(claude_home, monkeypat
     assert len(list(claude_home.glob("settings.json.bak-*"))) == 2
 
 
-def test_install_says_when_an_earlier_status_line_stays_on_top(claude_home, capsys):
-    (claude_home / "config.json").write_text(json.dumps({"base_command": "my-hud"}))
-    assert cli.main(["install"]) == 0  # no status line now, but one saved from an earlier install
+def test_install_says_when_a_status_line_is_shown_above_ours(claude_home, capsys):
+    (claude_home / "config.json").write_text(json.dumps({"previous_command": "", "base_command": "my-hud"}))
+    assert cli.main(["install"]) == 0  # base_command is still shown above our lines, when you set it
     out = capsys.readouterr().out
     assert "my-hud" in out and "base_command" in out
+
+
+def test_install_moves_the_status_line_an_older_version_kept_as_base_command(claude_home, capsys):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/cc-statusline"}}))
+    config.write_text(json.dumps({"base_command": "my-hud", "issue_url": "u"}))  # how 0.1.0 kept it, and showed it above
+    assert cli.main(["install"]) == 0
+    cfg = json.loads(config.read_text())
+    assert cfg["previous_command"] == "my-hud" and "base_command" not in cfg and cfg["issue_url"] == "u"
+    assert "my-hud" in capsys.readouterr().out
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"]["command"] == "my-hud"
+
+
+def test_uninstall_leaves_out_a_base_command_you_set_yourself(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    assert cli.main(["install"]) == 0  # no status line before
+    cfg = json.loads(config.read_text())
+    config.write_text(json.dumps(dict(cfg, base_command="my-prompt")))
+    assert cli.main(["uninstall"]) == 0
+    assert "statusLine" not in json.loads(settings.read_text())
+
+
+def test_uninstall_puts_back_a_status_line_an_older_version_kept_as_base_command(claude_home):
+    settings = claude_home / "settings.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/cc-statusline"}}))
+    (claude_home / "config.json").write_text(json.dumps({"base_command": "my-hud"}))
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"]["command"] == "my-hud"
 
 
 def test_running_install_again_leaves_the_settings_file_alone(claude_home):

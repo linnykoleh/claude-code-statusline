@@ -1,15 +1,19 @@
 """cc-statusline: a Claude Code status line.
 
-Claude Code runs `cc-statusline` and passes the session as JSON on stdin. It prints, under the
-status line you already had (if any):
+Claude Code runs `cc-statusline` and passes the session as JSON on stdin. It prints:
 
-  PAY-512 │ +97 −37 │ 2 commits today
-  Agents: 1 running · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
+  [Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
+  Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m) │ Week ████░░░░░░ 38% (resets in 3d 4h)
+  ◐ Edit: refund.py │ ✓ Read ×6 │ ✓ Bash ×4 │ ✓ Grep ×2
+  Agents: ◐ Explore: Finding the retry code (1m 12s) · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
+  ▸ Add the retry limit (2/5)
+  +97 −37 │ 3 commits today │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
   Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k
   This week: 9 commits · 3 repos · $58
   Burn $6/h → ~$27 by 17:00
 
-Heavy numbers are computed in the background and cached, so rendering stays fast.
+The session's own numbers come from Claude Code and from its transcript, read from where the previous update stopped;
+the history is summed up in the background and cached. So rendering stays fast.
 """
 
 from __future__ import annotations
@@ -24,9 +28,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
-from cc_statusline import __version__, render
+from cc_statusline import __version__, render, session
 from cc_statusline.agents import agents_summary
 from cc_statusline.config import config_path, load_config, save_config
 from cc_statusline.pricing import load_prices
@@ -41,22 +45,28 @@ SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
 BASE_TIMEOUT = 5        # seconds for the status line you had before
 STALE_LOCK = 120        # seconds; an older refresh lock was left by a crashed run
+SESSION_SYNC_LIMIT = 1 << 20  # bytes of new transcript read while rendering; more is read in the background
+GIT_TIMEOUT = 1         # seconds for git status; a slow one still leaves the branch shown
+KEEP_DAYS = 30          # days the cache keeps the state of a session nobody looks at
 NESTED_ENV = "CC_STATUSLINE_NESTED"  # set for the status line you had before: a cc-statusline in it prints nothing
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="cc-statusline",
-        description="A Claude Code status line: usage and cost, burn rate, agents, lines changed and commits.",
+        description="A Claude Code status line: model, branch, context, limits, tools, agents, todos, lines changed, "
+                    "commits, tokens and cost, today and over months.",
         epilog="Without a command it renders the status line from the session JSON on stdin (Claude Code does this).",
     )
     parser.add_argument("--version", action="version", version=f"cc-statusline {__version__}")
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("install", help="use cc-statusline as Claude Code's status line (keeps your current one on top)")
+    sub.add_parser("install", help="use cc-statusline as Claude Code's status line (uninstall puts yours back)")
     sub.add_parser("uninstall", help="restore the status line you had before")
     sub.add_parser("refresh", help="recompute usage, cost and commits now")
     agents = sub.add_parser("refresh-agents", help=argparse.SUPPRESS)
     agents.add_argument("transcript")
+    sessions = sub.add_parser("refresh-session", help=argparse.SUPPRESS)
+    sessions.add_argument("transcript")
     args = parser.parse_args(argv)
 
     if args.command == "install":
@@ -67,6 +77,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return locked("summary", refresh_summary)
     if args.command == "refresh-agents":
         return locked(f"agents-{Path(args.transcript).stem}", lambda: refresh_agents(Path(args.transcript)))
+    if args.command == "refresh-session":
+        return locked(f"session-{Path(args.transcript).stem}", lambda: refresh_session(Path(args.transcript)))
     return render_statusline(sys.stdin.read() if not sys.stdin.isatty() else "{}")
 
 
@@ -79,42 +91,75 @@ def render_statusline(raw: str) -> int:
         data = json.loads(raw or "{}")
     except ValueError:
         data = {}
+    data = data if isinstance(data, dict) else {}
     cfg = load_config()
+    show = cfg["lines"]
+    now = time.time()
     lines: List[str] = []
+
+    def add(line: Optional[str]) -> None:
+        if line:
+            lines.append(line)
 
     base = cfg.get("base_command")
     if base:
-        out = run_base(base, raw)
-        if out:
-            lines.append(out)
+        add(run_base(base, raw))
 
     summary = read_summary(CACHE_DIR / "summary.json")
-    if summary is None or time.time() - summary.get("generated", 0) > SUMMARY_MAX_AGE:
+    if summary is None or now - summary.get("generated", 0) > SUMMARY_MAX_AGE:
         spawn("refresh")
 
-    show = cfg["lines"]
-    if show["work"]:
-        cwd = (data.get("workspace") or {}).get("current_dir") or data.get("cwd") or ""
-        cost = data.get("cost") or {}
-        commits = summary["commits_today"]["commits"] if summary else None
-        lines.append(render.work_line(git_branch(cwd), cost.get("total_lines_added") or 0,
-                                      cost.get("total_lines_removed") or 0, commits, cfg.get("issue_url", "")))
-    if show["agents"] and data.get("transcript_path"):
-        a = cached_agents(Path(data["transcript_path"]))
+    workspace = data.get("workspace") or {}
+    cwd = workspace.get("current_dir") or data.get("cwd") or ""
+    cost = data.get("cost") or {}
+    window = data.get("context_window") or {}
+    transcript = Path(data["transcript_path"]) if data.get("transcript_path") else None
+    state = session_info(transcript) if transcript and any(show[k] for k in ("session", "tools", "todos", "work")) else None
+
+    if show["session"]:
+        branch, dirty = git_status(cwd)
+        project = os.path.basename((workspace.get("project_dir") or cwd).rstrip("/"))
+        duration = cost.get("total_duration_ms")
+        speed = session.speed(state, now) if state else None
+        add(render.session_line((data.get("model") or {}).get("display_name") or "", project, branch, dirty,
+                                state["title"] if state else "", duration / 1000 if duration is not None else None,
+                                cost.get("total_cost_usd"), speed, cfg.get("issue_url", "")))
+    if show["context"]:
+        limits = data.get("rate_limits") or {}
+        add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
+    if show["tools"] and state:
+        add(render.tools_line(state["running"], state["counts"], now))
+    if show["agents"] and transcript:
+        a = cached_agents(transcript)
         if a:
-            lines.append(render.agents_line(a))
+            add(render.agents_line(a, now))
+    if show["todos"] and state:
+        add(render.todos_line(state["todos"]))
+    if show["work"]:
+        commits = summary["commits_today"]["commits"] if summary else None
+        add(render.work_line(cost.get("total_lines_added") or 0, cost.get("total_lines_removed") or 0, commits,
+                             state["tokens"] if state else None))
     if summary:
         if show["usage"]:
-            lines.append(render.usage_line(summary))
+            add(render.usage_line(summary))
         if show["week"]:
-            lines.append(render.week_line(summary))
+            add(render.week_line(summary))
         if show["burn"]:
-            burn = render.burn_line(summary)
-            if burn:
-                lines.append(burn)
+            add(render.burn_line(summary))
 
     print("\n".join(lines))
     return 0
+
+
+def context_percent(window: dict) -> Optional[float]:
+    """How full the context window is: Claude Code's own number, else from the tokens of the last request."""
+    if window.get("used_percentage") is not None:
+        return float(window["used_percentage"])
+    usage, size = window.get("current_usage") or {}, window.get("context_window_size")
+    if usage and size:
+        used = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        return 100.0 * used / size
+    return None
 
 
 def run_base(command: str, raw: str) -> str:
@@ -126,14 +171,74 @@ def run_base(command: str, raw: str) -> str:
     return r.stdout.rstrip("\n")
 
 
-def git_branch(cwd: str) -> str:
+def git_status(cwd: str) -> Tuple[str, bool]:
+    """The branch checked out in cwd, and whether it has changes not yet committed, from one `git status`. When that
+    is too slow (a huge tree, a network drive), the branch alone comes from HEAD."""
     if not cwd or not os.path.isdir(cwd):
-        return ""
+        return "", False
     try:
-        r = subprocess.run(["git", "-C", cwd, "branch", "--show-current"], capture_output=True, text=True, timeout=2)
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    return r.stdout.strip()
+        r = subprocess.run(["git", "-C", cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch"],
+                           capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    except OSError:
+        return "", False
+    except subprocess.TimeoutExpired:
+        r = None
+    if r is None or r.returncode != 0:
+        try:
+            head = subprocess.run(["git", "-C", cwd, "symbolic-ref", "--quiet", "--short", "HEAD"],
+                                  capture_output=True, text=True, timeout=GIT_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired):
+            return "", False
+        return (head.stdout.strip() if head.returncode == 0 else ""), False
+    branch, dirty = "", False
+    for line in r.stdout.splitlines():
+        if line.startswith("# branch.head "):
+            head = line[len("# branch.head "):]
+            branch = "" if head == "(detached)" else head
+        elif line and not line.startswith("#"):
+            dirty = True
+    return branch, dirty
+
+
+def read_json(path: Path) -> Optional[dict]:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_json(path: Path, data: dict) -> None:
+    """Into a folder of the cache, and only while the cache exists: only a refresh creates it, uninstall removes it."""
+    try:
+        path.parent.mkdir(exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def session_info(transcript: Path) -> dict:
+    """What the session is doing: the state kept from the previous update, plus what the transcript gained since.
+    A big gain, as on the first update of a long session, is read in the background instead."""
+    path = CACHE_DIR / "sessions" / f"{transcript.stem}.json"
+    state = read_json(path)
+    if not state or state.get("version") != session.STATE_VERSION:
+        state = session.new_state()
+    try:
+        size = transcript.stat().st_size
+    except OSError:
+        return state
+    offset = state["offset"] if size >= state["offset"] else 0
+    if size == offset:
+        return state
+    if size - offset > SESSION_SYNC_LIMIT:
+        spawn("refresh-session", str(transcript))
+        return state
+    state = session.read(transcript, transcript.stem, state)
+    write_json(path, state)
+    return state
 
 
 def cached_agents(transcript: Path) -> Optional[dict]:
@@ -203,9 +308,27 @@ def remove_cache() -> None:
 
 
 def refresh_summary() -> None:
+    prune(CACHE_DIR / "sessions", CACHE_DIR / "agents")
     cfg = load_config()
     summary = summarize(PROJECTS_DIR, CACHE_DIR, load_prices(CACHE_DIR), repo_dirs=cfg.get("repo_dirs"))
     write_summary(CACHE_DIR / "summary.json", summary)
+
+
+def refresh_session(transcript: Path) -> None:
+    path = CACHE_DIR / "sessions" / f"{transcript.stem}.json"
+    write_json(path, session.read(transcript, transcript.stem, read_json(path)))
+
+
+def prune(*folders: Path) -> None:
+    """Drop what the cache keeps for sessions nobody has looked at for a while."""
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for folder in folders:
+        for path in folder.glob("*.json"):
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+            except OSError:
+                pass
 
 
 def refresh_agents(transcript: Path) -> None:
@@ -298,15 +421,22 @@ def install() -> int:
     me = own_command()
     status_line = status_line_of(settings)
     current = status_line.get("command") or ""
-    if current and not is_ours(current):  # the status line you have now goes on top, replacing an older one
-        if cfg.get("base_command") != current:
-            print(f"Your current status line stays on top: {short(current)}")
-        cfg["base_command"] = current
-    elif is_ours(cfg.get("base_command") or ""):
-        del cfg["base_command"]  # it would run cc-statusline inside itself
-    elif cfg.get("base_command") and not current:
-        print(f"Your earlier status line stays on top: {short(cfg['base_command'])} "
-              f"(remove base_command from {config_path()} to hide it)")
+    if "previous_command" not in cfg and cfg.get("base_command") and not is_ours(cfg["base_command"]):
+        # 0.1.0 kept the status line you had as base_command and showed it above ours
+        cfg["previous_command"] = cfg.pop("base_command")
+        print(f"Your earlier status line is no longer shown above ours; uninstall puts it back: "
+              f"{short(cfg['previous_command'])}")
+    if current and not is_ours(current):  # the status line you have now comes back with uninstall
+        if cfg.get("previous_command") != current:
+            print(f"Your current status line is kept for cc-statusline uninstall to put back: {short(current)}")
+        cfg["previous_command"] = current
+    for key in ("previous_command", "base_command"):
+        if is_ours(cfg.get(key) or ""):
+            del cfg[key]  # it would run cc-statusline inside itself, or put it back after an uninstall
+    cfg.setdefault("previous_command", "")  # also marks the config as written by this version
+    if cfg.get("base_command"):
+        print(f"Shown above our lines: {short(cfg['base_command'])} (remove base_command from {config_path()} "
+              "to hide it)")
     save_config(cfg)
     settings["statusLine"] = {**status_line, "type": "command", "command": me}  # keeps keys such as padding
     write_settings(settings)
@@ -322,11 +452,13 @@ def uninstall() -> int:
     settings, cfg = loaded
     status_line = status_line_of(settings)
     current = status_line.get("command") or ""
-    base = cfg.get("base_command") or ""
+    # a config without previous_command was written by 0.1.0, which kept the status line you had as base_command
+    previous = cfg.get("previous_command") if "previous_command" in cfg else cfg.get("base_command")
+    previous = previous if previous and not is_ours(previous) else ""
     if is_ours(current):
-        if base and not is_ours(base):
-            settings["statusLine"] = {**status_line, "type": "command", "command": base}
-            print(f"Restored your previous status line: {short(base)}")
+        if previous:
+            settings["statusLine"] = {**status_line, "type": "command", "command": previous}
+            print(f"Restored your previous status line: {short(previous)}")
         else:
             settings.pop("statusLine", None)
             print("Removed the status line from Claude Code settings.")

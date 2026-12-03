@@ -1,16 +1,15 @@
 # cc-statusline
 
-A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) that shows how much you use it: tokens and cost for today, the last 30 days and 6 months, the burn rate of the current 5-hour window, the session's subagents, the lines Claude changed and your commits.
+A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code): the model, branch and session time,
+how full the context is and how much of your usage limits is left, what Claude is doing right now (tools, subagents,
+todos), the lines it changed and your commits, and how many tokens and dollars you use today, this week and over
+months.
 
-```
-PAY-512 │ +97 −37 │ 3 commits today
-Agents: 1 running · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
-Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k
-This week: 9 commits · 3 repos · $58
-Burn $6/h → ~$27 by 17:00
-```
+![cc-statusline in a terminal: model, branch and session time; context and usage limit bars; running and finished tools; a running subagent; the current todo; lines changed, commits and tokens; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
 
-It adds these lines under the status line you already have, so it works on its own or together with another status line such as [claude-hud](https://github.com/jarrodwatts/claude-hud).
+*Made-up data. Lines with nothing to show are left out, and every line can be turned off.*
+
+Plain Python, no dependencies: it reads what Claude Code passes to the status line, the session's transcript and git.
 
 ## Install
 
@@ -28,7 +27,7 @@ what is missing, then the `cc-statusline` command, and makes it Claude Code's st
 | [uv](https://docs.astral.sh/uv/) | installs and runs `cc-statusline` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
 | Python | runs `cc-statusline` (3.9 or later) | downloaded by uv for `cc-statusline` alone; a Python already on the computer is not used |
 | `cc-statusline` | this tool, no other packages | `uv tool install` |
-| the status line | Claude Code runs `cc-statusline` on every status line update | `cc-statusline install` backs up `~/.claude/settings.json`, sets `cc-statusline` as the status line command and keeps your previous status line on top |
+| the status line | Claude Code runs `cc-statusline` on every status line update | `cc-statusline install` backs up `~/.claude/settings.json`, sets `cc-statusline` as the status line command and keeps your previous status line for `uninstall` to put back |
 
 The new lines appear on Claude Code's next status line update: send a message or restart Claude Code.
 
@@ -74,11 +73,18 @@ shows the version you have. Claude Code keeps using the same command, so there i
 
 | Line | Shows |
 |---|---|
-| work | the issue key from the git branch (`PAY-512-refund-retries` → `PAY-512`, a link if `issue_url` is set) · lines Claude added and removed in this session · your commits today |
-| agents | the session's subagents: running and done, their types, tokens and cost. Shown once the session has used one |
+| session | the model · the project and its git branch, `*` when there are changes not yet committed (the issue key in the branch, `PAY-512`, is a link if `issue_url` is set) · the session's name from `/rename` · how long the session has run · its cost so far · how fast its last response was written, for two minutes after it |
+| context | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %, when Claude Code is about to compact · your 5-hour and weekly usage limits and when they reset (Pro and Max plans; Claude Code sends them) |
+| tools | the tools running now and what they work on (`◐ Edit: refund.py`), then the four the session used most (`✓ Read ×6`) |
+| agents | the session's subagents: the one running now, what it does and for how long, how many are done, their types, tokens and cost. Shown once the session has used one |
+| todos | the todo Claude is working on and how many of the list are done |
+| work | lines Claude added and removed in this session · your commits today · the session's tokens: input, output and prompt cache |
 | usage | tokens and cost today, compared with your average day over the last 30 days, then the last 30 days and the last 6 months |
 | week | your commits since Monday, in how many repos, and the cost since Monday |
 | burn | cost per hour in the current 5-hour usage window and where it will end up when the window closes |
+
+Colours: labels are dim; tokens are cyan, money yellow, commits magenta; running things yellow, finished ones green;
+today's cost against your average day is green below it, yellow up to twice it, red above.
 
 **Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily` and `ccusage blocks --active`.
 
@@ -92,7 +98,8 @@ Optional, in `~/.config/cc-statusline/config.json`:
 {
   "issue_url": "https://tracker.example.com/browse/{key}",
   "repo_dirs": ["~/code", "~/work"],
-  "lines": { "work": true, "agents": true, "usage": true, "week": true, "burn": false }
+  "lines": { "session": true, "context": true, "tools": true, "agents": true, "todos": true,
+             "work": true, "usage": true, "week": true, "burn": false }
 }
 ```
 
@@ -101,14 +108,17 @@ Optional, in `~/.config/cc-statusline/config.json`:
 | `issue_url` | link for the issue key; `{key}` is replaced with it. Without it the key is plain text |
 | `repo_dirs` | also count commits in every repo under these folders (up to 3 levels deep) |
 | `lines` | turn single lines off |
-| `base_command` | the command whose output goes above ours. `cc-statusline install` saves your previous status line here; remove it to show only our lines |
+| `base_command` | another status line command whose output goes above ours; not set unless you set it (0.1.0 kept the status line you had here and showed it above; the next install moves it to `previous_command`) |
+| `previous_command` | the status line you had before `cc-statusline install`; `cc-statusline uninstall` puts it back |
 
 Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOME` (cache, default `~/.cache`), `CC_STATUSLINE_CONFIG` (settings file), `CC_STATUSLINE_OFFLINE=1` (never download prices).
 
 ## How it works
 
-- Claude Code runs `cc-statusline` on every status line update and passes the session as JSON on stdin.
-- Usage comes from the transcripts in `~/.claude/projects/` (sessions and their subagents). They are read in the background at most every 5 minutes, and only files that changed are read again. The agents line refreshes every 5 seconds. Rendering itself only reads the cached numbers, so it stays fast.
+- Claude Code runs `cc-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
+- The session's tools, todos, name, tokens and output speed come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
+- The branch and the `*` come from one `git status` that takes no locks, so it does not get in the way of your own git commands.
+- Usage over days and months comes from all transcripts (sessions and their subagents). They are read in the background at most every 5 minutes, and only files that changed are read again. The agents line refreshes every 5 seconds. Rendering reads the cached numbers, so it stays fast.
 - Everything stays on your machine. The only network request downloads the public price table, once a week.
 
 ## Uninstall
@@ -126,6 +136,7 @@ This puts the status line you had before back in `~/.claude/settings.json` and r
 - **`cc-statusline: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal. The status line works either way: Claude Code runs it by its full path.
 - **The lines do not appear.** Claude Code reloads the status line on its next update; send a message or restart it. Check that `~/.claude/settings.json` has `"statusLine": {"type": "command", "command": ".../cc-statusline"}`.
 - **Usage lines are missing right after installing.** The first scan of your transcripts runs in the background and takes a few seconds per GB of history.
+- **No context bar or usage limits.** Claude Code sends them in newer versions, and the limits only on Pro and Max plans. Update Claude Code; the other lines work without them.
 - **Old days are missing.** Claude Code deletes transcripts older than 30 days by default. Keep a year with `"cleanupPeriodDays": 365` in `~/.claude/settings.json`.
 - **Cost shows `$?`.** No price is known for a model yet, or the price table could not be downloaded.
 
@@ -135,9 +146,10 @@ This puts the status line you had before back in `~/.claude/settings.json` and r
 mise install          # uv
 mise run test         # or: uv run --group dev pytest -q
 echo '{}' | uv run cc-statusline
+uv run python demo/make_demo.py   # redraw demo/statusline.png on made-up data (needs Google Chrome or Chromium)
 ```
 
 Bump `__version__` in `src/cc_statusline/__init__.py` with each release: the installer then prints the version
 change, and `uv tool upgrade` picks it up without `--reinstall`.
 
-Code in `src/cc_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `agents.py` the agents line, `render.py` the text, `cli.py` rendering, background refresh and install.
+Code in `src/cc_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `session.py` follows the current session, `agents.py` its subagents, `render.py` the text and colours, `cli.py` rendering, background refreshes and install.
