@@ -83,8 +83,9 @@ shows the version you have. Claude Code keeps using the same command, so there i
 | week | your commits since Monday, in how many repos, and the cost since Monday |
 | burn | cost per hour in the current 5-hour usage window and where it will end up when the window closes |
 
-Colours: labels are dim; tokens are cyan, money yellow, commits magenta; running things yellow, finished ones green;
-today's cost against your average day is green below it, yellow up to twice it, red above.
+Colours: labels are dim, and tokens, money and finished agents are in your terminal's own colour. Colour marks what to
+look at: running tools and agents yellow, commits magenta, lines added green and removed red; today's cost against
+your average day is green below it, yellow up to twice it, red above.
 
 **Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily` and `ccusage blocks --active`.
 

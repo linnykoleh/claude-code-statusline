@@ -1,5 +1,6 @@
-"""Turn the numbers into status line text. Labels are dim; values are coloured by what they are: tokens cyan, money
-yellow, commits magenta, agents and tools by their state, and bars and percentages by how full they are."""
+"""Turn the numbers into status line text. Labels are dim, and tokens, money and finished agents are in the terminal's
+own colour. Colour is for what to look at: commits magenta, running tools and agents yellow, lines added green and
+removed red, and bars and percentages by how full they are."""
 
 from __future__ import annotations
 
@@ -79,14 +80,6 @@ def clip(text: str, length: int) -> str:
     return text if len(text) <= length else text[:length - 1] + "…"
 
 
-def tok(n: float) -> str:
-    return c(CYAN, fmt_tokens(n))
-
-
-def usd(x: Optional[float]) -> str:
-    return c(YELLOW, fmt_usd(x))
-
-
 def bar(fraction: float, color: str) -> str:
     full = max(0, min(BAR_CELLS, round(fraction * BAR_CELLS)))
     return (c(color, "█" * full) if full else "") + (dim("░" * (BAR_CELLS - full)) if full < BAR_CELLS else "")
@@ -137,9 +130,9 @@ def session_line(model: str, project: str, branch: str, dirty: bool, title: str,
     if duration is not None:
         parts.append(f"{dim('⏱')} {fmt_duration(duration, days=False)}")
     if cost is not None:
-        parts.append(c(YELLOW, f"${cost:.2f}"))  # with cents: a session costs dollars, not thousands
+        parts.append(f"${cost:.2f}")  # with cents: a session costs dollars, not thousands
     if speed:
-        parts.append(f"{dim('out')} {c(CYAN, f'{speed:.0f}')} {dim('tok/s')}")
+        parts.append(f"{dim('out')} {speed:.0f} {dim('tok/s')}")
     return SEP.join(parts) if parts else None
 
 
@@ -194,10 +187,10 @@ def agents_line(a: dict, now: Optional[float] = None) -> str:
             head.append(c(YELLOW, f"+{a['running'] - 1} running"))
     elif a["running"]:
         head.append(c(YELLOW, f"{a['running']} running"))
-    done = c(GREEN, f"{a['done']} done")
+    done = f"{a['done']} done"
     status = f"{' '.join(head)} {dim('·')} {done}" if head else done
     types = dim(", ").join(f"{c(BLUE, printable(name))} {dim(f'×{n}')}" for name, n in a["types"])
-    return f"{dim('Agents:')} {status}{SEP}{types}{SEP}{tok(a['tokens'])} {dim('tok ·')} {usd(a['cost'])}"
+    return f"{dim('Agents:')} {status}{SEP}{types}{SEP}{fmt_tokens(a['tokens'])} {dim('tok ·')} {fmt_usd(a['cost'])}"
 
 
 def todos_line(todos: List[dict]) -> Optional[str]:
@@ -222,14 +215,14 @@ def work_line(added: int, removed: int, commits_today: Optional[int], tokens: Op
         parts.append(f"{c(MAGENTA, commits_today)} {dim(noun + ' today')}")
     if tokens and any(tokens):
         given, out, written, read = tokens
-        parts.append(f"{dim('Tokens')} {tok(given + out + written + read)} {dim('(in')} {tok(given)} "
-                     f"{dim('· out')} {tok(out)} {dim('· cache')} {tok(written + read)}{dim(')')}")
+        parts.append(f"{dim('Tokens')} {fmt_tokens(given + out + written + read)} {dim('(in')} {fmt_tokens(given)} "
+                     f"{dim('· out')} {fmt_tokens(out)} {dim('· cache')} {fmt_tokens(written + read)}{dim(')')}")
     return SEP.join(parts)
 
 
 def usage_line(s: dict) -> str:
     def period(label: str, p: dict) -> str:
-        return f"{dim(label)} {tok(p['tokens'])} {dim('tok ·')} {usd(p['cost'])}"
+        return f"{dim(label)} {fmt_tokens(p['tokens'])} {dim('tok ·')} {fmt_usd(p['cost'])}"
 
     today = period("Today", s["today"])
     cost, avg = s["today"]["cost"], s.get("avg_day_cost")
@@ -242,7 +235,7 @@ def usage_line(s: dict) -> str:
 def week_line(s: dict) -> str:
     commits = s["commits_week"]
     return (f"{dim('This week:')} {c(MAGENTA, commits['commits'])} {dim('commits ·')} "
-            f"{c(MAGENTA, commits['repos'])} {dim('repos ·')} {usd(s['week']['cost'])}")
+            f"{c(MAGENTA, commits['repos'])} {dim('repos ·')} {fmt_usd(s['week']['cost'])}")
 
 
 def burn_line(s: dict) -> Optional[str]:
@@ -250,5 +243,4 @@ def burn_line(s: dict) -> Optional[str]:
     if not b or b["ends"] <= time.time():
         return None
     ends = time.strftime("%H:%M", time.localtime(b["ends"]))
-    return (f"{dim('Burn')} {c(YELLOW, fmt_usd(b['per_hour']) + '/h')} {dim('→')} "
-            f"{c(YELLOW, '~' + fmt_usd(b['projected']))} {dim(f'by {ends}')}")
+    return f"{dim('Burn')} {fmt_usd(b['per_hour'])}/h {dim('→')} ~{fmt_usd(b['projected'])} {dim(f'by {ends}')}"

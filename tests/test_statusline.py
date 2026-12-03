@@ -380,9 +380,23 @@ def test_usage_week_and_burn_lines_in_colour():
          "burn": {"per_hour": 6.0, "projected": 27.0, "ends": time.time() + 3600}}
     line = render.usage_line(s)
     assert plain(line) == "Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k"
-    assert f"{render.YELLOW}(1.3× avg)" in line and f"{render.CYAN}42M" in line
+    assert f"{render.YELLOW}(1.3× avg)" in line
     assert plain(render.week_line(s)) == "This week: 9 commits · 3 repos · $58"
     assert plain(render.burn_line(s)).startswith("Burn $6.00/h → ~$27 by ")
+
+
+def test_money_tokens_and_finished_agents_take_the_terminals_own_colour():
+    s = {"today": {"tokens": 42e6, "cost": 21.0}, "avg_day_cost": 16.0,
+         "last_30_days": {"tokens": 610e6, "cost": 340.0}, "last_6_months": {"tokens": 2.4e9, "cost": 1300.0},
+         "commits_week": {"commits": 9, "repos": 3}, "week": {"cost": 58.0},
+         "burn": {"per_hour": 6.0, "projected": 27.0, "ends": time.time() + 3600}}
+    agents = {"running": 0, "done": 33, "types": [["workflow-subagent", 33]], "tokens": 260e6, "cost": 153.0}
+    text = "".join([render.usage_line(s), render.week_line(s), render.burn_line(s), render.agents_line(agents),
+                    render.work_line(0, 0, None, [440, 544_000, 0, 116e6]),
+                    render.session_line("", "", "", False, "", None, 207.07, 106)])
+    for value in ("42M", "$21", "610M", "$340", "2.4B", "$1.3k", "$58", "$6.00/h", "~$27", "33 done", "260M", "$153",
+                  "116M", "$207.07", "106"):
+        assert value in text and not re.search(r"\x1b\[3\dm" + re.escape(value), text), value
 
 
 # --- rendering everything ---
