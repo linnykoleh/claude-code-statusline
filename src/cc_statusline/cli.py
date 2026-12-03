@@ -172,12 +172,16 @@ def run_base(command: str, raw: str) -> str:
 
 
 def git_status(cwd: str) -> Tuple[str, bool]:
-    """The branch checked out in cwd, and whether it has changes not yet committed, from one `git status`. When that
-    is too slow (a huge tree, a network drive), the branch alone comes from HEAD."""
+    """The branch checked out in cwd, and whether it has changes not yet committed, from `git status`. The branch
+    alone comes from HEAD when that is too slow (a huge tree, a network drive), or when the repository's own config
+    names filters: git status would run them to compare files. Submodules are not looked inside, for the same reason:
+    each has a config of its own."""
     if not cwd or not os.path.isdir(cwd):
         return "", False
     try:
-        r = run_git(cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", timeout=GIT_TIMEOUT)
+        r = None if has_own_filters(cwd) else run_git(
+            cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty",
+            timeout=GIT_TIMEOUT)
     except OSError:
         return "", False
     except subprocess.TimeoutExpired:
@@ -196,6 +200,14 @@ def git_status(cwd: str) -> Tuple[str, bool]:
         elif line and not line.startswith("#"):
             dirty = True
     return branch, dirty
+
+
+def has_own_filters(cwd: str) -> bool:
+    """Whether the repository's config, rather than your own, names a program to filter files through (git-crypt,
+    nbstripout, or anything a .git from a download asks for), or cannot be read to tell (--show-scope is git 2.26)."""
+    r = run_git(cwd, "config", "--show-scope", "--get-regexp", r"^filter\..+\.(clean|process)$", timeout=GIT_TIMEOUT)
+    return r.returncode not in (0, 1) or any(line.split("\t", 1)[0] in ("local", "worktree")
+                                             for line in r.stdout.splitlines())
 
 
 def read_json(path: Path) -> Optional[dict]:

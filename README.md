@@ -118,7 +118,7 @@ Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOM
 
 - Claude Code runs `cc-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
 - The session's tools, todos, name, tokens and output speed come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
-- The branch and the `*` come from one `git status` that takes no locks, so it does not get in the way of your own git commands.
+- The branch and the `*` come from a `git status` that takes no locks, so it does not get in the way of your own git commands. Programs that a repository's own config names are not run: no fsmonitor hook, filter or gpg, and with git 2.45 or later no fetch either. A `.git` that came with a download cannot get them run by the status line looking at the folder.
 - Usage over days and months comes from all transcripts (sessions and their subagents). They are read in the background at most every 5 minutes, and only files that changed are read again. The agents line refreshes every 5 seconds. Rendering reads the cached numbers, so it stays fast.
 - Everything stays on your machine. The only network request downloads the public price table, once a week.
 
@@ -140,6 +140,7 @@ This puts the status line you had before back in `~/.claude/settings.json` and r
 - **No context bar or usage limits.** Claude Code sends them in newer versions, and the limits only on Pro and Max plans. Update Claude Code; the other lines work without them.
 - **Old days are missing.** Claude Code deletes transcripts older than 30 days by default. Keep a year with `"cleanupPeriodDays": 365` in `~/.claude/settings.json`.
 - **Cost shows `$?`.** No price is known for a model yet, or the price table could not be downloaded.
+- **No `*` after the branch, though there are changes.** The repository's own config has a filter (git-crypt, nbstripout, git-lfs set up with `--local`) that `git status` would run to compare files, so the status line shows the branch alone. Changes inside submodules do not count either. git older than 2.26 shows no `*` at all.
 
 ## Development
 

@@ -532,6 +532,53 @@ def test_counting_commits_does_not_fetch_what_a_partial_clone_lacks(tmp_path, mo
     assert not ran.exists()
 
 
+def filtered_repo(repo, git_dir, program):
+    """A committed file that looks changed, and a filter in git_dir's own config that git would read it through."""
+    git(repo.parent, "config", "--file", str(git_dir / "config"), "filter.x.clean", program)
+    (git_dir / "info").mkdir(exist_ok=True)
+    (git_dir / "info" / "attributes").write_text("* filter=x\n")
+    os.utime(repo / "a.txt", (1, 1))
+
+
+def committed(repo):
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "a.txt").write_text("a\n")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-q", "-m", "a")
+    return repo
+
+
+def test_git_status_does_not_run_the_repositorys_own_filters(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    program, ran = tripwire(tmp_path, "clean")
+    repo = committed(tmp_path / "repo")
+    filtered_repo(repo, repo / ".git", program)
+    assert cli.git_status(str(repo)) == ("main", False)  # the branch alone, from HEAD
+    assert not ran.exists()
+
+
+def test_git_status_does_not_look_inside_submodules(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    program, ran = tripwire(tmp_path, "clean")
+    lib, repo = committed(tmp_path / "lib"), committed(tmp_path / "repo")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "lib")
+    git(repo, "commit", "-q", "-m", "lib")
+    filtered_repo(repo / "lib", repo / ".git" / "modules" / "lib", program)  # the submodule's own config
+    assert cli.git_status(str(repo)) == ("main", False)
+    assert not ran.exists()
+
+
+def test_filters_from_your_own_git_config_keep_the_changes_mark(tmp_path, monkeypatch):
+    config = tmp_path / "gitconfig"  # where git lfs install puts its filter
+    config.write_text('[filter "lfs"]\n\tclean = cat\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    repo = committed(tmp_path / "repo")
+    (repo / ".gitattributes").write_text("*.txt filter=lfs\n")
+    os.utime(repo / "a.txt", (1, 1))
+    assert cli.git_status(str(repo)) == ("main", True)
+
+
 # --- install / uninstall ---
 
 @pytest.fixture
