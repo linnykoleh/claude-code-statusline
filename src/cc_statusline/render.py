@@ -17,6 +17,7 @@ BAR_CELLS = 10
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
 
 ISSUE_KEY = re.compile(r"([A-Z][A-Z0-9]+-\d+)")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def c(color: str, text) -> str:
@@ -64,10 +65,17 @@ def fmt_duration(s: float, seconds: bool = False, days: bool = True) -> str:
     return f"{s}s"
 
 
+def printable(text) -> str:
+    """Text on one line, without control characters. Transcripts, folder names and branches can hold any character,
+    and the terminal would run an escape sequence among them (set the clipboard, clear the screen) instead of showing
+    it."""
+    return " ".join(CONTROL.sub(" ", str(text)).split())
+
+
 def clip(text: str, length: int) -> str:
-    """Text on one line and at most this long: Claude Code cuts a status line row at the edge of the terminal, and
-    what comes after a long text (a count, the time, the cost) would go with it."""
-    text = " ".join(str(text).split())
+    """Printable text at most this long: Claude Code cuts a status line row at the edge of the terminal, and what
+    comes after a long text (a count, the time, the cost) would go with it."""
+    text = printable(text)
     return text if len(text) <= length else text[:length - 1] + "…"
 
 
@@ -119,8 +127,8 @@ def session_line(model: str, project: str, branch: str, dirty: bool, title: str,
                  cost: Optional[float], speed: Optional[float], issue_url: str = "") -> Optional[str]:
     parts: List[str] = []
     if model:
-        parts.append(c(CYAN, f"[{model}]"))
-    where = " ".join(p for p in (c(YELLOW, project) if project else "",
+        parts.append(c(CYAN, f"[{printable(model)}]"))
+    where = " ".join(p for p in (c(YELLOW, printable(project)) if project else "",
                                   branch_text(branch, dirty, issue_url) if branch else "") if p)
     if where:
         parts.append(where)
@@ -161,8 +169,8 @@ def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float) -> 
         return start is not None and now - start < RUNNING_TOOL_SECONDS
 
     active = sorted((t for t in running.values() if recent(t)), key=lambda t: parse_ts(t["start"]))[-2:]
-    parts = [f"{c(YELLOW, '◐')} {c(CYAN, tool_name(t['name']))}" + (dim(f": {t['target']}") if t.get("target") else "")
-             for t in active]
+    parts = [f"{c(YELLOW, '◐')} {c(CYAN, tool_name(t['name']))}"
+             + (dim(f": {printable(t['target'])}") if t.get("target") else "") for t in active]
     top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
     parts += [f"{c(GREEN, '✓')} {c(CYAN, tool_name(name))} {dim(f'×{n}')}" for name, n in top]
     return SEP.join(parts) if parts else None
@@ -170,7 +178,7 @@ def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float) -> 
 
 def tool_name(name: str) -> str:
     """An MCP tool by its own name: mcp__claude_ai_Jira__jira_search is jira_search."""
-    return name.rsplit("__", 1)[-1] if name.startswith("mcp__") else name
+    return printable(name.rsplit("__", 1)[-1] if name.startswith("mcp__") else name)
 
 
 def agents_line(a: dict, now: Optional[float] = None) -> str:
@@ -181,14 +189,14 @@ def agents_line(a: dict, now: Optional[float] = None) -> str:
         first = active[0]
         what = f"{dim(':')} {clip(first['description'], 40)}" if first.get("description") else ""
         since = dim(f" ({fmt_duration(now - first['start'], seconds=True)})") if first.get("start") else ""
-        head.append(f"{c(YELLOW, '◐')} {c(BLUE, first.get('type') or 'agent')}{what}{since}")
+        head.append(f"{c(YELLOW, '◐')} {c(BLUE, printable(first.get('type') or 'agent'))}{what}{since}")
         if a["running"] > 1:
             head.append(c(YELLOW, f"+{a['running'] - 1} running"))
     elif a["running"]:
         head.append(c(YELLOW, f"{a['running']} running"))
     done = c(GREEN, f"{a['done']} done")
     status = f"{' '.join(head)} {dim('·')} {done}" if head else done
-    types = dim(", ").join(f"{c(BLUE, name)} {dim(f'×{n}')}" for name, n in a["types"])
+    types = dim(", ").join(f"{c(BLUE, printable(name))} {dim(f'×{n}')}" for name, n in a["types"])
     return f"{dim('Agents:')} {status}{SEP}{types}{SEP}{tok(a['tokens'])} {dim('tok ·')} {usd(a['cost'])}"
 
 
