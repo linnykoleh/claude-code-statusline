@@ -1,6 +1,6 @@
-"""Turn the numbers into status line text. Labels are dim, and tokens, money and finished agents are in the terminal's
-own colour. Colour is for what to look at: commits magenta, running tools and agents yellow, lines added green and
-removed red, and bars and percentages by how full they are."""
+"""Turn the numbers into status line text. Numbers are as dim as their labels, but for the session's time and cost on
+the first line, in the terminal's own colour. Colour is for what to look at: running tools and agents yellow, lines
+added green and removed red, and bars and percentages by how full they are."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from cc_statusline.usage import parse_ts
 DIM, BOLD, RESET = "\033[2m", "\033[1m", "\033[0m"
 RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = (f"\033[{n}m" for n in (31, 32, 33, 34, 35, 36))
 SEP = f"{DIM} │ {RESET}"
-WIDE_SEP = f"{DIM}  │  {RESET}"
 BAR_CELLS = 10
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
 
@@ -93,10 +92,6 @@ def limit_color(percent: float) -> str:
     return BLUE if percent < 70 else YELLOW if percent < 90 else RED
 
 
-def ratio_color(ratio: float) -> str:
-    return GREEN if ratio < 1 else YELLOW if ratio < 2 else RED
-
-
 def link(url: str, text: str) -> str:
     """Clickable text in terminals that support OSC 8 hyperlinks; plain text elsewhere."""
     return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
@@ -132,7 +127,7 @@ def session_line(model: str, project: str, branch: str, dirty: bool, title: str,
     if cost is not None:
         parts.append(f"${cost:.2f}")  # with cents: a session costs dollars, not thousands
     if speed:
-        parts.append(f"{dim('out')} {speed:.0f} {dim('tok/s')}")
+        parts.append(dim(f"out {speed:.0f} tok/s"))
     return SEP.join(parts) if parts else None
 
 
@@ -187,10 +182,11 @@ def agents_line(a: dict, now: Optional[float] = None) -> str:
             head.append(c(YELLOW, f"+{a['running'] - 1} running"))
     elif a["running"]:
         head.append(c(YELLOW, f"{a['running']} running"))
-    done = f"{a['done']} done"
+    done = dim(f"{a['done']} done")
     status = f"{' '.join(head)} {dim('·')} {done}" if head else done
     types = dim(", ").join(f"{c(BLUE, printable(name))} {dim(f'×{n}')}" for name, n in a["types"])
-    return f"{dim('Agents:')} {status}{SEP}{types}{SEP}{fmt_tokens(a['tokens'])} {dim('tok ·')} {fmt_usd(a['cost'])}"
+    spent = dim(f"{fmt_tokens(a['tokens'])} tok · {fmt_usd(a['cost'])}")
+    return f"{dim('Agents:')} {status}{SEP}{types}{SEP}{spent}"
 
 
 def todos_line(todos: List[dict]) -> Optional[str]:
@@ -212,30 +208,29 @@ def work_line(added: int, removed: int, commits_today: Optional[int], tokens: Op
     parts = [f"{c(GREEN, f'+{added}')} {c(RED, f'−{removed}')}"]
     if commits_today is not None:
         noun = "commit" if commits_today == 1 else "commits"
-        parts.append(f"{c(MAGENTA, commits_today)} {dim(noun + ' today')}")
+        parts.append(dim(f"{commits_today} {noun} today"))
     if tokens and any(tokens):
         given, out, written, read = tokens
-        parts.append(f"{dim('Tokens')} {fmt_tokens(given + out + written + read)} {dim('(in')} {fmt_tokens(given)} "
-                     f"{dim('· out')} {fmt_tokens(out)} {dim('· cache')} {fmt_tokens(written + read)}{dim(')')}")
+        parts.append(dim(f"Tokens {fmt_tokens(given + out + written + read)} (in {fmt_tokens(given)} "
+                         f"· out {fmt_tokens(out)} · cache {fmt_tokens(written + read)})"))
     return SEP.join(parts)
 
 
 def usage_line(s: dict) -> str:
     def period(label: str, p: dict) -> str:
-        return f"{dim(label)} {fmt_tokens(p['tokens'])} {dim('tok ·')} {fmt_usd(p['cost'])}"
+        return f"{label} {fmt_tokens(p['tokens'])} tok · {fmt_usd(p['cost'])}"
 
     today = period("Today", s["today"])
     cost, avg = s["today"]["cost"], s.get("avg_day_cost")
     if cost is not None and avg:
-        ratio = int(cost / avg * 10) / 10
-        today += " " + c(ratio_color(ratio), f"({ratio:g}× avg)")
-    return WIDE_SEP.join([today, period("Last 30 days", s["last_30_days"]), period("Last 6 months", s["last_6_months"])])
+        today += f" ({int(cost / avg * 10) / 10:g}× avg)"
+    periods = [today, period("Last 30 days", s["last_30_days"]), period("Last 6 months", s["last_6_months"])]
+    return dim("  │  ".join(periods))
 
 
 def week_line(s: dict) -> str:
     commits = s["commits_week"]
-    return (f"{dim('This week:')} {c(MAGENTA, commits['commits'])} {dim('commits ·')} "
-            f"{c(MAGENTA, commits['repos'])} {dim('repos ·')} {fmt_usd(s['week']['cost'])}")
+    return dim(f"This week: {commits['commits']} commits · {commits['repos']} repos · {fmt_usd(s['week']['cost'])}")
 
 
 def burn_line(s: dict) -> Optional[str]:
@@ -243,4 +238,4 @@ def burn_line(s: dict) -> Optional[str]:
     if not b or b["ends"] <= time.time():
         return None
     ends = time.strftime("%H:%M", time.localtime(b["ends"]))
-    return f"{dim('Burn')} {fmt_usd(b['per_hour'])}/h {dim('→')} ~{fmt_usd(b['projected'])} {dim(f'by {ends}')}"
+    return dim(f"Burn {fmt_usd(b['per_hour'])}/h → ~{fmt_usd(b['projected'])} by {ends}")

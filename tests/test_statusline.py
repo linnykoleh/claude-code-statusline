@@ -26,6 +26,23 @@ def plain(text: str) -> str:
     return re.sub(r"\x1b\]8;;[^\x1b]*\x1b\\", "", re.sub(r"\x1b\[[0-9;]*m", "", text))
 
 
+DIMMED, UNSTYLED = {("2",)}, {()}
+
+
+def style(line: str, text: str) -> set:
+    """The SGR codes in force over each occurrence of text in the line, as the terminal draws it (spaces aside)."""
+    chars, codes = [], ()
+    for m in re.finditer(r"\x1b\[([0-9;]*)m|\x1b\]8;;[^\x1b]*\x1b\\|(.)", line, re.S):
+        if m.group(1) is not None:
+            codes = () if m.group(1) in ("", "0") else codes + tuple(m.group(1).split(";"))
+        elif m.group(2) is not None:
+            chars.append((m.group(2), codes))
+    visible = "".join(ch for ch, _ in chars)
+    starts = [m.start() for m in re.finditer(re.escape(text), visible)]
+    assert starts, f"{text!r} is not in {visible!r}"
+    return {chars[i][1] for start in starts for i in range(start, start + len(text)) if not visible[i].isspace()}
+
+
 def iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
@@ -373,30 +390,36 @@ def test_work_line_with_the_session_tokens():
     assert plain(render.work_line(0, 0, 1, None)) == "+0 −0 │ 1 commit today"
 
 
-def test_usage_week_and_burn_lines_in_colour():
+def test_usage_week_and_burn_lines():
     s = {"today": {"tokens": 42e6, "cost": 21.0}, "avg_day_cost": 16.0,
          "last_30_days": {"tokens": 610e6, "cost": 340.0}, "last_6_months": {"tokens": 2.4e9, "cost": 1300.0},
          "commits_week": {"commits": 9, "repos": 3}, "week": {"cost": 58.0},
          "burn": {"per_hour": 6.0, "projected": 27.0, "ends": time.time() + 3600}}
     line = render.usage_line(s)
     assert plain(line) == "Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k"
-    assert f"{render.YELLOW}(1.3× avg)" in line
     assert plain(render.week_line(s)) == "This week: 9 commits · 3 repos · $58"
     assert plain(render.burn_line(s)).startswith("Burn $6.00/h → ~$27 by ")
 
 
-def test_money_tokens_and_finished_agents_take_the_terminals_own_colour():
-    s = {"today": {"tokens": 42e6, "cost": 21.0}, "avg_day_cost": 16.0,
-         "last_30_days": {"tokens": 610e6, "cost": 340.0}, "last_6_months": {"tokens": 2.4e9, "cost": 1300.0},
-         "commits_week": {"commits": 9, "repos": 3}, "week": {"cost": 58.0},
-         "burn": {"per_hour": 6.0, "projected": 27.0, "ends": time.time() + 3600}}
-    agents = {"running": 0, "done": 33, "types": [["workflow-subagent", 33]], "tokens": 260e6, "cost": 153.0}
-    text = "".join([render.usage_line(s), render.week_line(s), render.burn_line(s), render.agents_line(agents),
-                    render.work_line(0, 0, None, [440, 544_000, 0, 116e6]),
-                    render.session_line("", "", "", False, "", None, 207.07, 106)])
-    for value in ("42M", "$21", "610M", "$340", "2.4B", "$1.3k", "$58", "$6.00/h", "~$27", "33 done", "260M", "$153",
-                  "116M", "$207.07", "106"):
-        assert value in text and not re.search(r"\x1b\[3\dm" + re.escape(value), text), value
+def test_numbers_are_as_dim_as_their_labels():
+    s = {"today": {"tokens": 1.4e9, "cost": 671.0}, "avg_day_cost": 93.0,  # 7.2× an average day, once drawn red
+         "last_30_days": {"tokens": 5.3e9, "cost": 2900.0}, "last_6_months": {"tokens": 8.6e9, "cost": 4700.0},
+         "commits_week": {"commits": 44, "repos": 7}, "week": {"cost": 1100.0},
+         "burn": {"per_hour": 56.0, "projected": 282.0, "ends": time.time() + 3600}}
+    for line in (render.usage_line(s), render.week_line(s), render.burn_line(s)):
+        assert style(line, plain(line)) == DIMMED, plain(line)
+    agents = render.agents_line({"running": 0, "done": 33, "types": [["workflow-subagent", 33]], "tokens": 260e6,
+                                 "cost": 153.0})
+    assert style(agents, "Agents: 33 done") == style(agents, "×33 │ 260M tok · $153") == DIMMED
+    work = render.work_line(3909, 236, 24, [538, 677_000, 0, 126_500_000])
+    assert style(work, "24 commits today") == style(work, "Tokens 127M (in 538 · out 677k · cache 126M)") == DIMMED
+    assert style(work, "+3909") == {("32",)} and style(work, "−236") == {("31",)}
+
+
+def test_the_session_line_keeps_its_time_and_cost_bright():
+    line = render.session_line("Opus 5.5", "cc-statusline", "main", False, "", 26 * 3600 + 20 * 60, 213.53, 110)
+    assert style(line, "26h 20m") == style(line, "$213.53") == UNSTYLED
+    assert style(line, "⏱") == style(line, "out 110 tok/s") == DIMMED
 
 
 # --- rendering everything ---
