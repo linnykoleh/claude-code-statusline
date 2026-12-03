@@ -1,16 +1,18 @@
 import io
 import json
+import os
 import re
 import shutil
+import subprocess
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from cc_statusline import cli, pricing, render, session
 from cc_statusline.agents import agents_summary
-from cc_statusline.stats import burn_rate, months_ago, summarize
+from cc_statusline.stats import burn_rate, count_commits, months_ago, summarize
 from cc_statusline.usage import cost_of, parse_file, scan
 
 PRICES = {"claude-opus-5-5": {"input": 4e-6, "output": 2e-5, "cache_write": 5e-6, "cache_write_1h": 8e-6, "cache_read": 2e-7}}
@@ -351,6 +353,20 @@ def test_long_text_is_cut_so_that_what_follows_it_stays_visible():
     assert "…" in session and session.endswith("⏱ 1m") and len(session) < 120
 
 
+def test_escape_sequences_in_transcripts_folders_and_branches_are_shown_not_run():
+    hostile = "x\x1b]52;c;cHduZWQ=\x07\x1b[2J\x9b2J\x00y"  # set the clipboard, clear the screen (also as one C1 byte)
+    now = time.time()
+    lines = [
+        render.session_line(hostile, hostile, hostile, True, hostile, 60, 1.0, None),
+        render.tools_line({"t1": {"name": hostile, "target": hostile, "start": iso(now)}}, {hostile: 2}, now),
+        render.agents_line({"running": 1, "done": 0, "types": [[hostile, 1]], "tokens": 1, "cost": 1.0,
+                            "active": [{"type": hostile, "description": hostile, "start": now}]}, now),
+        render.todos_line([{"content": hostile, "status": "in_progress"}]),
+    ]
+    for line in lines:
+        assert not re.search(r"[\x00-\x1f\x7f-\x9f]", plain(line)), repr(line)
+
+
 def test_work_line_with_the_session_tokens():
     line = render.work_line(97, 37, 3, [12_000, 210_000, 200_000, 1_500_000])
     assert plain(line) == "+97 −37 │ 3 commits today │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)"
@@ -371,10 +387,9 @@ def test_usage_week_and_burn_lines_in_colour():
 
 # --- rendering everything ---
 
-def git(repo, *args):
-    import subprocess
-    subprocess.run(["git", "-C", str(repo), "-c", "user.email=dev@example.com", "-c", "user.name=Dev", *args],
-                   check=True, capture_output=True)
+def git(repo, *args, stdin=None):
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.email=dev@example.com", "-c", "user.name=Dev", *args],
+                          check=True, capture_output=True, text=True, input=stdin).stdout
 
 
 def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch, capsys):
@@ -416,8 +431,6 @@ def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch
 
 
 def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):
-    import subprocess
-
     def slow_status(cmd, **kwargs):
         if "status" in cmd:
             raise subprocess.TimeoutExpired(cmd, 1)
@@ -425,6 +438,84 @@ def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cli.subprocess, "run", slow_status)
     assert cli.git_status(str(tmp_path)) == ("PAY-512-refund-retries", False)
+
+
+# git runs programs that a repository's own config names. A .git from a download, or a bare repository planted in a
+# cloned tree, must not get them run just because the status line looked at the folder.
+
+def git_version():
+    out = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
+    return tuple(int(n) for n in re.findall(r"\d+", out)[:2])
+
+
+def tripwire(tmp_path, name):
+    """A program for a repository's config to name, and the file it leaves behind if anything runs it."""
+    program, ran = tmp_path / name, tmp_path / f"{name}-ran"
+    program.write_text(f"#!/bin/sh\ntouch '{ran}'\nexit 1\n")
+    program.chmod(0o755)
+    return str(program), ran
+
+
+def test_git_status_does_not_run_the_repositorys_fsmonitor_hook(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    program, ran = tripwire(tmp_path, "fsmonitor")
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "start")
+    git(tmp_path, "config", "core.fsmonitor", program)
+    assert cli.git_status(str(tmp_path))[0] == "main"
+    assert not ran.exists()
+
+
+def test_counting_commits_does_not_check_signatures(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    program, ran = tripwire(tmp_path, "gpg")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "start")
+    signed = git(tmp_path, "cat-file", "commit", "HEAD").replace(
+        "\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n -----END PGP SIGNATURE-----\n\n", 1)
+    git(tmp_path, "update-ref", "HEAD", git(tmp_path, "hash-object", "-t", "commit", "-w", "--stdin", stdin=signed).strip())
+    for key, value in (("user.email", "dev@example.com"), ("log.showSignature", "true"), ("gpg.program", program)):
+        git(tmp_path, "config", key, value)
+    commits = count_commits([str(tmp_path)], datetime.now(timezone.utc) - timedelta(days=1))
+    assert not ran.exists()
+    assert commits == {"commits": 1, "repos": 1}  # what git prints about a signature is not counted as commits
+
+
+@pytest.mark.skipif(git_version() < (2, 38), reason="safe.bareRepository is in git 2.38 and later")
+def test_git_status_does_not_use_a_bare_repository_planted_in_a_cloned_tree(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    program, ran = tripwire(tmp_path, "clean")
+    tree, planted = tmp_path / "tree", tmp_path / "clone" / "docs"
+    tree.mkdir()
+    planted.parent.mkdir()
+    git(tree, "init", "-q", "-b", "main")
+    (tree / "a.txt").write_text("a\n")
+    git(tree, "add", "a.txt")
+    git(tree, "commit", "-q", "-m", "a")
+    (tree / ".git").rename(planted)  # a folder in the clone that is itself a git directory, with a work tree
+    git(planted, "config", "core.worktree", str(tree))
+    git(planted, "config", "filter.x.clean", program)
+    (planted / "info").mkdir(exist_ok=True)
+    (planted / "info" / "attributes").write_text("* filter=x\n")
+    os.utime(tree / "a.txt", (1, 1))  # looks changed, so git status reads it through the filter
+    cli.git_status(str(planted))
+    assert not ran.exists()
+
+
+@pytest.mark.skipif(git_version() < (2, 45), reason="GIT_NO_LAZY_FETCH is in git 2.45 and later")
+def test_counting_commits_does_not_fetch_what_a_partial_clone_lacks(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    program, ran = tripwire(tmp_path, "upload-pack")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "start")
+    for key, value in (("user.email", "dev@example.com"), ("core.repositoryformatversion", "1"),
+                       ("extensions.partialClone", "origin"), ("remote.origin.url", str(tmp_path / "origin")),
+                       ("remote.origin.promisor", "true"), ("remote.origin.uploadpack", program),
+                       ("protocol.file.allow", "always")):
+        git(tmp_path, "config", key, value)
+    (tmp_path / ".git" / "refs" / "heads" / "gone").write_text("1" * 40 + "\n")  # a commit this clone does not have
+    count_commits([str(tmp_path)], datetime.now(timezone.utc) - timedelta(days=1))
+    assert not ran.exists()
 
 
 # --- install / uninstall ---

@@ -34,7 +34,7 @@ from cc_statusline import __version__, render, session
 from cc_statusline.agents import agents_summary
 from cc_statusline.config import config_path, load_config, save_config
 from cc_statusline.pricing import load_prices
-from cc_statusline.stats import read_summary, summarize, write_summary
+from cc_statusline.stats import read_summary, run_git, summarize, write_summary
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 PROJECTS_DIR = CLAUDE_DIR / "projects"
@@ -177,16 +177,14 @@ def git_status(cwd: str) -> Tuple[str, bool]:
     if not cwd or not os.path.isdir(cwd):
         return "", False
     try:
-        r = subprocess.run(["git", "-C", cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch"],
-                           capture_output=True, text=True, timeout=GIT_TIMEOUT)
+        r = run_git(cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", timeout=GIT_TIMEOUT)
     except OSError:
         return "", False
     except subprocess.TimeoutExpired:
         r = None
     if r is None or r.returncode != 0:
         try:
-            head = subprocess.run(["git", "-C", cwd, "symbolic-ref", "--quiet", "--short", "HEAD"],
-                                  capture_output=True, text=True, timeout=GIT_TIMEOUT)
+            head = run_git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD", timeout=GIT_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired):
             return "", False
         return (head.stdout.strip() if head.returncode == 0 else ""), False
