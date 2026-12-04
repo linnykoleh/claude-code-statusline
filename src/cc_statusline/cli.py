@@ -264,10 +264,13 @@ def cached_agents(transcript: Path) -> Optional[dict]:
 
 
 def spawn(*args: str) -> None:
-    """Run a refresh in the background, detached from the status line process."""
+    """Run a refresh in the background, detached from the status line process. It runs in the folder that holds the
+    package: python -m puts its working folder first on sys.path, and the status line runs in the session's project,
+    where a json.py from a download would otherwise be imported and run."""
     try:
         subprocess.Popen([sys.executable, "-m", "cc_statusline", *args], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                         cwd=str(Path(__file__).resolve().parents[1]))
     except OSError:
         pass
 
