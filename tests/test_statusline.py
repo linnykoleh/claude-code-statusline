@@ -632,7 +632,9 @@ def test_the_background_refresh_runs_this_package_by_its_name(monkeypatch):
 # --- install / uninstall ---
 
 @pytest.fixture
-def claude_home(tmp_path, monkeypatch):
+def claude_home(tmp_path, monkeypatch, quick_refresh):
+    # install counts the usage itself when nothing is counted yet: it must not read your transcripts or the network
+    monkeypatch.setattr(cli, "PROJECTS_DIR", tmp_path / "projects")
     monkeypatch.setattr(cli, "SETTINGS", tmp_path / "settings.json")
     monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(cli, "own_command", lambda: "/bin/claude-code-statusline")
@@ -959,6 +961,52 @@ def test_installing_over_our_own_status_line_keeps_the_interval_and_the_flag(cla
     assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud"}
 
 
+# --- the first install counts the usage itself, so that the first prompt shows every line ---
+
+def test_install_counts_the_usage_before_it_ends_when_nothing_is_counted_yet(claude_home, monkeypatch, capsys):
+    spawned, said_first = [], []
+
+    def summarize_after_it_was_said(*args, **kwargs):
+        said_first.append("Counting your Claude usage for the first time" in capsys.readouterr().out)
+        return {"generated": 123}
+
+    monkeypatch.setattr(cli, "summarize", summarize_after_it_was_said)
+    monkeypatch.setattr(cli, "spawn", lambda *args: spawned.append(args))
+    assert cli.main(["install"]) == 0
+    assert said_first == [True]  # counted once, and the line came first: the count is what takes the time
+    assert json.loads((cli.CACHE_DIR / "summary.json").read_text()) == {"generated": 123}  # there for the first prompt
+    assert spawned == []
+
+
+def test_install_leaves_the_counting_to_the_background_when_a_summary_exists(claude_home, monkeypatch, capsys):
+    (claude_home / "cache").mkdir()
+    (claude_home / "cache" / "summary.json").write_text(json.dumps({"generated": 0}))
+    spawned, counted = [], []
+
+    def summarize_and_note_it(*args, **kwargs):
+        counted.append(args)
+        return {"generated": 1}
+
+    monkeypatch.setattr(cli, "summarize", summarize_and_note_it)
+    monkeypatch.setattr(cli, "spawn", lambda *args: spawned.append(args))
+    assert cli.main(["install"]) == 0
+    assert spawned == [("refresh",)] and counted == []  # as before: the numbers it shows are old, but there
+    assert "Counting" not in capsys.readouterr().out
+
+
+def test_install_is_done_even_when_counting_the_usage_fails(claude_home, monkeypatch, capsys):
+    def summarize_without_disk(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    spawned = []
+    monkeypatch.setattr(cli, "summarize", summarize_without_disk)
+    monkeypatch.setattr(cli, "spawn", lambda *args: spawned.append(args))
+    assert cli.main(["install"]) == 0  # the status line is installed, which is what install is for
+    assert json.loads(cli.SETTINGS.read_text())["statusLine"]["command"] == "/bin/claude-code-statusline"
+    assert "No space left on device" in capsys.readouterr().err
+    assert spawned == [("refresh",)]  # the background tries again
+
+
 # --- what a version before 0.2.0 left behind: its settings and cache folders, named cc-statusline ---
 
 @pytest.fixture
@@ -1015,6 +1063,23 @@ def test_the_status_line_reads_the_numbers_an_older_version_cached(home, capsys)
     assert cli.render_statusline("{}") == 0
     assert "This week: 9 commits · 3 repos · $58" in plain(capsys.readouterr().out)
     assert (cli.CACHE_DIR / "summary.json").exists() and not old.exists()
+
+
+def test_install_finds_the_summary_an_older_version_cached(home, monkeypatch):
+    old = old_name(cli.CACHE_DIR)
+    old.mkdir(parents=True)
+    (old / "summary.json").write_text(json.dumps({"generated": 0}))
+    spawned, counted = [], []
+
+    def summarize_and_note_it(*args, **kwargs):
+        counted.append(args)
+        return {"generated": 1}
+
+    monkeypatch.setattr(cli, "summarize", summarize_and_note_it)
+    monkeypatch.setattr(cli, "spawn", lambda *args: spawned.append(args))
+    assert cli.main(["install"]) == 0
+    assert spawned == [("refresh",)] and counted == []  # already counted: not a first time
+    assert json.loads((cli.CACHE_DIR / "summary.json").read_text()) == {"generated": 0} and not old.exists()
 
 
 def test_uninstall_removes_the_cache_of_an_older_version_too(home):

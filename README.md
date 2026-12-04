@@ -145,7 +145,7 @@ This puts the status line you had before back in `~/.claude/settings.json` and r
 
 - **`claude-code-statusline: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal. The status line works either way: Claude Code runs it by its full path.
 - **The lines do not appear.** Claude Code reloads the status line on its next update; send a message or restart it. Check that `~/.claude/settings.json` has `"statusLine": {"type": "command", "command": ".../claude-code-statusline"}`.
-- **Usage lines are missing right after installing.** The first scan of your transcripts runs in the background and takes a few seconds per GB of history.
+- **Usage lines are missing right after installing.** `claude-code-statusline install` counts your transcripts once before it ends, which takes a few seconds per GB of history. If that failed or was interrupted, the count runs in the background instead and the lines appear at the first status line update after it.
 - **No context bar or usage limits.** Claude Code sends them in newer versions, and the limits only on Pro and Max plans. Update Claude Code; the other lines work without them.
 - **Old days are missing.** Claude Code deletes transcripts older than 30 days by default. Keep a year with `"cleanupPeriodDays": 365` in `~/.claude/settings.json`.
 - **Cost shows `$?`.** No price is known for a model yet, or the price table could not be downloaded.
