@@ -1,7 +1,7 @@
 [project]
 name = "claude-code-statusline-cli"
 dynamic = ["version"]
-description = "cc-statusline: a Claude Code status line with the model, branch, context, usage limits, tools, agents, todos, lines changed, commits, tokens and cost"
+description = "claude-code-statusline: a Claude Code status line with the model, branch, context, usage limits, tools, agents, todos, lines changed, commits, tokens and cost"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -26,7 +26,7 @@ Repository = "https://github.com/linnykoleh/claude-code-statusline"
 Issues = "https://github.com/linnykoleh/claude-code-statusline/issues"
 
 [project.scripts]
-cc-statusline = "cc_statusline.cli:main"
+claude-code-statusline = "claude_code_statusline.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
@@ -36,10 +36,10 @@ requires = ["hatchling>=1.27"]  # 1.27: PEP 639 license fields
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
-path = "src/cc_statusline/__init__.py"
+path = "src/claude_code_statusline/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cc_statusline"]
+packages = ["src/claude_code_statusline"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

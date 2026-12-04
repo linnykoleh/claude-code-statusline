@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from cc_statusline.usage import parse_ts, tokens_of
+from claude_code_statusline.usage import parse_ts, tokens_of
 
 STATE_VERSION = 3
 CHUNK = 4 << 20  # bytes read at a time

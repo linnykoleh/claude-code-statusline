@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from cc_statusline import cli, pricing, render, session
-from cc_statusline.agents import agents_summary
-from cc_statusline.stats import burn_rate, count_commits, months_ago, summarize
-from cc_statusline.usage import cost_of, parse_file, scan
+from claude_code_statusline import cli, pricing, render, session
+from claude_code_statusline.agents import agents_summary
+from claude_code_statusline.config import load_config
+from claude_code_statusline.stats import burn_rate, count_commits, months_ago, summarize
+from claude_code_statusline.usage import cost_of, parse_file, scan
 
 PRICES = {"claude-opus-5-5": {"input": 4e-6, "output": 2e-5, "cache_write": 5e-6, "cache_write_1h": 8e-6, "cache_read": 2e-7}}
 SID = "11111111-2222-3333-4444-555555555555"
@@ -417,7 +418,8 @@ def test_numbers_are_as_dim_as_their_labels():
 
 
 def test_the_session_line_keeps_its_time_and_cost_bright():
-    line = render.session_line("Opus 5.5", "cc-statusline", "main", False, "", 26 * 3600 + 20 * 60, 213.53, 110)
+    line = render.session_line("Opus 5.5", "claude-code-statusline", "main", False, "", 26 * 3600 + 20 * 60, 213.53,
+                               110)
     assert style(line, "26h 20m") == style(line, "$213.53") == UNSTYLED
     assert style(line, "⏱") == style(line, "out 110 tok/s") == DIMMED
 
@@ -611,7 +613,20 @@ def test_what_runs_in_the_background_runs_in_the_folder_that_holds_the_package(t
 
     cli.spawn("refresh")
 
-    assert (Path(started[0]["cwd"]) / "cc_statusline" / "cli.py").samefile(cli.__file__)
+    assert (Path(started[0]["cwd"]) / "claude_code_statusline" / "cli.py").samefile(cli.__file__)
+
+
+def test_the_background_refresh_runs_this_package_by_its_name(monkeypatch):
+    started = []
+    with monkeypatch.context() as patched:  # subprocess.run below needs the real Popen back
+        patched.setattr(cli.subprocess, "Popen", lambda argv, **kw: started.append((argv, kw)))
+        cli.spawn("refresh")
+    ((argv, kw),) = started
+    assert argv[1:] == ["-m", "claude_code_statusline", "refresh"]  # argv[0] is this Python
+    # it starts, run where spawn runs it: python -m finds the package in the working folder
+    shown = subprocess.run([argv[0], "-m", "claude_code_statusline", "--version"], cwd=kw["cwd"],
+                           capture_output=True, text=True)
+    assert (shown.returncode, shown.stdout.split()[0]) == (0, "claude-code-statusline")
 
 
 # --- install / uninstall ---
@@ -620,9 +635,9 @@ def test_what_runs_in_the_background_runs_in_the_folder_that_holds_the_package(t
 def claude_home(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "SETTINGS", tmp_path / "settings.json")
     monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")
-    monkeypatch.setattr(cli, "own_command", lambda: "/bin/cc-statusline")
+    monkeypatch.setattr(cli, "own_command", lambda: "/bin/claude-code-statusline")
     monkeypatch.setattr(cli, "spawn", lambda *a: None)
-    monkeypatch.setenv("CC_STATUSLINE_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("CLAUDE_CODE_STATUSLINE_CONFIG", str(tmp_path / "config.json"))
     return tmp_path
 
 
@@ -631,7 +646,7 @@ def test_install_keeps_the_old_status_line_for_uninstall(claude_home):
     settings.write_text(json.dumps({"model": "opus", "statusLine": {"type": "command", "command": "my-hud"}}))
 
     assert cli.main(["install"]) == 0
-    assert json.loads(settings.read_text()) == {"model": "opus", "statusLine": {"type": "command", "command": "/bin/cc-statusline"}}
+    assert json.loads(settings.read_text()) == {"model": "opus", "statusLine": {"type": "command", "command": "/bin/claude-code-statusline"}}
     cfg = json.loads((claude_home / "config.json").read_text())
     assert cfg["previous_command"] == "my-hud" and "base_command" not in cfg  # kept, not shown above ours
     assert list(claude_home.glob("settings.json.bak-*"))
@@ -645,34 +660,82 @@ def test_install_keeps_the_old_status_line_for_uninstall(claude_home):
 
 def test_install_without_settings_file(claude_home):
     assert cli.main(["install"]) == 0
-    assert json.loads((claude_home / "settings.json").read_text())["statusLine"]["command"] == "/bin/cc-statusline"
+    installed = json.loads((claude_home / "settings.json").read_text())
+    assert installed["statusLine"]["command"] == "/bin/claude-code-statusline"
 
 
-def test_a_status_line_that_runs_cc_statusline_is_ours():
-    for command in ("/home/me/.local/bin/cc-statusline", "cc-statusline", "~/.local/bin/cc-statusline --x",
-                    "/code/cc-statusline/.venv/bin/cc-statusline", "CC_STATUSLINE_OFFLINE=1 cc-statusline",
-                    "env -i CC_STATUSLINE_CONFIG=~/c.json /x/cc-statusline", "exec cc-statusline"):
+def test_a_status_line_that_runs_claude_code_statusline_is_ours():
+    for command in ("/home/me/.local/bin/claude-code-statusline", "claude-code-statusline",
+                    "~/.local/bin/claude-code-statusline --x",
+                    "/code/claude-code-statusline/.venv/bin/claude-code-statusline",
+                    "CLAUDE_CODE_STATUSLINE_OFFLINE=1 claude-code-statusline",
+                    "env -i CLAUDE_CODE_STATUSLINE_CONFIG=~/c.json /x/claude-code-statusline",
+                    "exec claude-code-statusline"):
         assert cli.is_ours(command), command
-    for command in ("my-hud", "bash -c 'cc-statusline'", "node /opt/hud/cc-statusline.js", "", "echo 'unclosed",
-                    "FOO=1 my-hud", "env my-hud", "cc-statusline-wrapper"):
+    for command in ("my-hud", "bash -c 'claude-code-statusline'", "node /opt/hud/claude-code-statusline.js", "",
+                    "echo 'unclosed", "FOO=1 my-hud", "env my-hud", "claude-code-statusline-wrapper"):
         assert not cli.is_ours(command), command
 
 
-def test_install_never_puts_cc_statusline_above_itself(claude_home):
+def test_a_status_line_that_runs_the_old_name_of_the_command_is_ours_too():
+    for command in ("cc-statusline", "/x/cc-statusline", "~/.local/bin/cc-statusline --x", "FOO=1 cc-statusline",
+                    "env -i /code/cc-statusline/.venv/bin/cc-statusline", "exec cc-statusline"):
+        assert cli.is_ours(command), command
+    for command in ("bash -c 'cc-statusline'", "node /opt/hud/cc-statusline.js", "cc-statusline-wrapper"):
+        assert not cli.is_ours(command), command
+
+
+def test_install_replaces_the_command_of_an_old_install_without_keeping_it_as_the_previous_status_line(claude_home):
     settings, config = claude_home / "settings.json", claude_home / "config.json"
-    # an earlier install wrote cc-statusline by another path, e.g. from a project's .venv
-    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/code/x/.venv/bin/cc-statusline"}}))
+    old = {"type": "command", "command": "/home/me/.local/bin/cc-statusline", "padding": 0}
+    settings.write_text(json.dumps({"statusLine": old}))
+    assert cli.main(["install"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline")
+    assert not json.loads(config.read_text())["previous_command"]  # the old command is not a status line to put back
+
+    settings.write_text(json.dumps({"statusLine": old}))
+    config.write_text(json.dumps({"previous_command": "my-hud", "issue_url": "u"}))
+    assert cli.main(["install"]) == 0
+    cfg = json.loads(config.read_text())
+    assert cfg["previous_command"] == "my-hud" and cfg["issue_url"] == "u"  # as it was
+    assert json.loads(settings.read_text())["statusLine"]["command"] == "/bin/claude-code-statusline"
+
+    config.write_text(json.dumps({"base_command": "~/.local/bin/cc-statusline", "previous_command": "cc-statusline"}))
+    assert cli.main(["install"]) == 0
+    cfg = json.loads(config.read_text())
+    assert "base_command" not in cfg and not cfg["previous_command"]  # it would run the old name inside the new
+
+
+def test_uninstall_works_on_an_old_install(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    old = {"type": "command", "command": "/home/me/.local/bin/cc-statusline", "padding": 2}
+    settings.write_text(json.dumps({"statusLine": old}))
+    config.write_text(json.dumps({"previous_command": "my-hud"}))
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == dict(old, command="my-hud")
+
+    settings.write_text(json.dumps({"statusLine": old}))
+    config.write_text(json.dumps({"previous_command": ""}))
+    assert cli.main(["uninstall"]) == 0
+    assert "statusLine" not in json.loads(settings.read_text())
+
+
+def test_install_never_puts_claude_code_statusline_above_itself(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    # an earlier install wrote claude-code-statusline by another path, e.g. from a project's .venv
+    settings.write_text(json.dumps({"statusLine": {"type": "command",
+                                                   "command": "/code/x/.venv/bin/claude-code-statusline"}}))
     assert cli.main(["install"]) == 0
     assert not json.loads(config.read_text())["previous_command"]  # nothing of ours is kept to put back
 
-    config.write_text(json.dumps({"base_command": "~/.local/bin/cc-statusline", "previous_command": "cc-statusline",
-                                  "issue_url": "u"}))  # already broken
+    config.write_text(json.dumps({"base_command": "~/.local/bin/claude-code-statusline",
+                                  "previous_command": "claude-code-statusline", "issue_url": "u"}))  # already broken
     assert cli.main(["install"]) == 0
     cfg = json.loads(config.read_text())
     assert "base_command" not in cfg and not cfg["previous_command"] and cfg["issue_url"] == "u"
 
 
-def test_cc_statusline_inside_the_base_status_line_prints_nothing(claude_home, monkeypatch, capsys):
+def test_claude_code_statusline_inside_the_base_status_line_prints_nothing(claude_home, monkeypatch, capsys):
     assert cli.run_base(f'printf %s "${cli.NESTED_ENV}"', "{}") == "1"
     (claude_home / "config.json").write_text(json.dumps({"base_command": "echo BASE"}))
     monkeypatch.setenv(cli.NESTED_ENV, "1")
@@ -686,11 +749,11 @@ def test_install_keeps_the_status_line_you_have_now(claude_home, capsys):
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "new-hud", "padding": 0}}))
     assert cli.main(["install"]) == 0
     assert json.loads(config.read_text())["previous_command"] == "new-hud"
-    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "/bin/cc-statusline", "padding": 0}
+    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "/bin/claude-code-statusline", "padding": 0}
     assert "new-hud" in capsys.readouterr().out
 
 
-def test_uninstall_leaves_a_status_line_that_is_not_cc_statusline(claude_home):
+def test_uninstall_leaves_a_status_line_that_is_not_claude_code_statusline(claude_home):
     settings = claude_home / "settings.json"
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud"}}))
     assert cli.main(["install"]) == 0
@@ -711,7 +774,8 @@ def test_uninstall_restores_the_status_line_with_its_other_keys(claude_home):
     assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud", "padding": 2}
 
     assert cli.main(["install"]) == 0
-    config.write_text(json.dumps({"previous_command": "cc-statusline"}))  # would bring us back: removed instead
+    # would bring us back: removed instead
+    config.write_text(json.dumps({"previous_command": "claude-code-statusline"}))
     assert cli.main(["uninstall"]) == 0
     assert "statusLine" not in json.loads(settings.read_text())
 
@@ -760,7 +824,7 @@ def test_writers_do_not_create_a_missing_cache_folder(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError):
         scan(tmp_path / "projects", tmp_path / "gone", time.time())
     table = {"claude-x": {"input_cost_per_token": 1e-6}}
-    monkeypatch.delenv("CC_STATUSLINE_OFFLINE", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_STATUSLINE_OFFLINE", raising=False)
     monkeypatch.setattr(pricing.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(json.dumps(table).encode()))
     assert pricing.load_prices(tmp_path / "gone") == {}
     assert not (tmp_path / "gone").exists()
@@ -785,7 +849,7 @@ def test_install_says_when_a_status_line_is_shown_above_ours(claude_home, capsys
 
 def test_install_moves_the_status_line_an_older_version_kept_as_base_command(claude_home, capsys):
     settings, config = claude_home / "settings.json", claude_home / "config.json"
-    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/cc-statusline"}}))
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/cc-statusline"}}))  # 0.1.0
     config.write_text(json.dumps({"base_command": "my-hud", "issue_url": "u"}))  # how 0.1.0 kept it, and showed it above
     assert cli.main(["install"]) == 0
     cfg = json.loads(config.read_text())
@@ -806,7 +870,7 @@ def test_uninstall_leaves_out_a_base_command_you_set_yourself(claude_home):
 
 def test_uninstall_puts_back_a_status_line_an_older_version_kept_as_base_command(claude_home):
     settings = claude_home / "settings.json"
-    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/cc-statusline"}}))
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/cc-statusline"}}))  # 0.1.0
     (claude_home / "config.json").write_text(json.dumps({"base_command": "my-hud"}))
     assert cli.main(["uninstall"]) == 0
     assert json.loads(settings.read_text())["statusLine"]["command"] == "my-hud"
@@ -822,3 +886,102 @@ def test_running_install_again_leaves_the_settings_file_alone(claude_home):
     assert settings.stat().st_mtime_ns == written
     assert list(claude_home.glob("settings.json.bak-*")) == backups
 
+
+# --- what a version before 0.2.0 left behind: its settings and cache folders, named cc-statusline ---
+
+@pytest.fixture
+def home(claude_home, monkeypatch):
+    """claude_home, but with the settings and the cache in their default places, in a made-up home."""
+    monkeypatch.setenv("HOME", str(claude_home / "home"))
+    for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CLAUDE_CODE_STATUSLINE_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(cli, "CACHE_DIR", claude_home / "home" / ".cache" / "claude-code-statusline")
+    return claude_home / "home"
+
+
+@pytest.fixture
+def quick_refresh(monkeypatch):
+    """A refresh that reads no transcripts and downloads no prices: it writes summary.json and nothing else."""
+    monkeypatch.setattr(cli, "summarize", lambda *a, **k: {"generated": 0})
+    monkeypatch.setattr(cli, "load_prices", lambda cache_dir: {})
+
+
+def old_name(folder: Path) -> Path:
+    return folder.with_name("cc-statusline")
+
+
+def test_the_settings_folder_of_an_older_version_moves_to_the_new_name(home, capsys):
+    new = home / ".config" / "claude-code-statusline"
+    # moved, not rewritten: the same bytes, down to the layout
+    text = '{"issue_url": "https://tracker.test/browse/{key}",\n  "previous_command": "my-hud"}\n'
+    old_name(new).mkdir(parents=True)
+    (old_name(new) / "config.json").write_text(text)
+    assert load_config()["previous_command"] == "my-hud"
+    assert (new / "config.json").read_text() == text
+    assert not old_name(new).exists()
+    assert capsys.readouterr() == ("", "")  # quietly: what the status line prints is what Claude Code shows
+
+
+def test_the_cache_folder_of_an_older_version_moves_to_the_new_name(home, quick_refresh):
+    old = old_name(cli.CACHE_DIR)
+    (old / "sessions").mkdir(parents=True)
+    (old / "sessions" / "s.json").write_text('{"offset": 7}')
+    assert cli.main(["refresh"]) == 0
+    assert (cli.CACHE_DIR / "sessions" / "s.json").read_text() == '{"offset": 7}'
+    assert (cli.CACHE_DIR / "summary.json").exists()  # the refresh went on in the moved folder
+    assert not old.exists()
+
+
+def test_the_status_line_reads_the_numbers_an_older_version_cached(home, capsys):
+    old = old_name(cli.CACHE_DIR)
+    old.mkdir(parents=True)
+    (old / "summary.json").write_text(json.dumps({
+        "generated": time.time(), "today": {"tokens": 1e6, "cost": 2.0}, "avg_day_cost": None,
+        "last_30_days": {"tokens": 1e7, "cost": 20.0}, "last_6_months": {"tokens": 1e8, "cost": 200.0},
+        "week": {"cost": 58.0}, "commits_week": {"commits": 9, "repos": 3},
+        "commits_today": {"commits": 1, "repos": 1}}))
+    assert cli.render_statusline("{}") == 0
+    assert "This week: 9 commits · 3 repos · $58" in plain(capsys.readouterr().out)
+    assert (cli.CACHE_DIR / "summary.json").exists() and not old.exists()
+
+
+def test_uninstall_removes_the_cache_of_an_older_version_too(home):
+    old = old_name(cli.CACHE_DIR)
+    old.mkdir(parents=True)
+    (old / "summary.json").write_text("{}")
+    assert cli.main(["uninstall"]) == 0
+    assert not old.exists() and not cli.CACHE_DIR.exists()
+
+
+@pytest.mark.parametrize("new_folder_has", ["files", "nothing"])
+def test_a_folder_that_already_has_the_new_name_is_never_overwritten(home, quick_refresh, new_folder_has):
+    folders = [home / ".config" / "claude-code-statusline", cli.CACHE_DIR]
+    for new in folders:
+        old_name(new).mkdir(parents=True)
+        (old_name(new) / "kept.txt").write_text("old")
+        new.mkdir()
+        if new_folder_has == "files":
+            (new / "kept.txt").write_text("new")
+    load_config()
+    assert cli.main(["refresh"]) == 0
+    for new in folders:
+        assert (old_name(new) / "kept.txt").read_text() == "old"  # stays where it is
+        assert [f.read_text() for f in new.glob("kept.txt")] == (["new"] if new_folder_has == "files" else [])
+
+
+def test_an_old_install_is_taken_over_with_its_settings_and_its_previous_status_line(home):
+    old = {"type": "command", "command": "/home/me/.local/bin/cc-statusline", "padding": 0}
+    cli.SETTINGS.write_text(json.dumps({"statusLine": old}))
+    config_dir = home / ".config" / "claude-code-statusline"
+    old_name(config_dir).mkdir(parents=True)
+    (old_name(config_dir) / "config.json").write_text(
+        json.dumps({"previous_command": "my-hud", "issue_url": "https://tracker.test/browse/{key}"}))
+
+    assert cli.main(["install"]) == 0
+    assert json.loads(cli.SETTINGS.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline")
+    cfg = json.loads((config_dir / "config.json").read_text())
+    assert cfg["previous_command"] == "my-hud" and cfg["issue_url"] == "https://tracker.test/browse/{key}"
+    assert not old_name(config_dir).exists()
+
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(cli.SETTINGS.read_text())["statusLine"]["command"] == "my-hud"

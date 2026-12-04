@@ -1,4 +1,4 @@
-# Tools for working on cc-statusline:  mise install
+# Tools for working on claude-code-statusline:  mise install
 [tools]
 uv = "latest"
 
@@ -7,9 +7,9 @@ description = "Run the tests"
 run = "uv run --group dev pytest -q"
 
 [tasks.install]
-description = "Install cc-statusline from this checkout and make it Claude Code's status line"
+description = "Install claude-code-statusline from this checkout and make it Claude Code's status line"
 run = "./install.sh"
 
 [tasks.uninstall]
-description = "Restore the previous status line and remove cc-statusline"
+description = "Restore the previous status line and remove claude-code-statusline"
 run = "./install.sh --uninstall"

@@ -2,7 +2,7 @@
 
 Prices come from LiteLLM's public price table, the same source ccusage uses. The table is
 downloaded once, trimmed to Claude models and cached for a week in the cache directory.
-Set CC_STATUSLINE_OFFLINE=1 to never download; without a cached table costs are not shown.
+Set CLAUDE_CODE_STATUSLINE_OFFLINE=1 to never download; without a cached table costs are not shown.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def load_prices(cache_dir: Path) -> Prices:
     or {} if unavailable."""
     path = cache_dir / "prices-v2.json"
     fresh = path.exists() and time.time() - path.stat().st_mtime < MAX_AGE_SECONDS
-    if not fresh and not os.environ.get("CC_STATUSLINE_OFFLINE"):
+    if not fresh and not os.environ.get("CLAUDE_CODE_STATUSLINE_OFFLINE"):
         try:
             _download(path)
         except Exception:

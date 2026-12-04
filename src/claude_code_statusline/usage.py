@@ -15,7 +15,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from cc_statusline.pricing import Prices, price_for
+from claude_code_statusline.pricing import Prices, price_for
 
 KINDS = ("input", "output", "cache_write", "cache_write_1h", "cache_read")
 CACHE_VERSION = 1

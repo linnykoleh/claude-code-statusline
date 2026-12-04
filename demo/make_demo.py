@@ -1,10 +1,10 @@
-"""Draw the README picture: the real cc-statusline on made-up data, so nothing of yours ends up in it.
+"""Draw the README picture: the real claude-code-statusline on made-up data, so nothing of yours ends up in it.
 
     python demo/make_demo.py            # writes demo/statusline.png; needs Google Chrome or Chromium
 
 It builds a throwaway Claude Code folder (a session with tools, todos and subagents, and six months of history) and
-three git repositories with commits, runs cc-statusline from this checkout on them, and photographs its coloured
-output in headless Chrome.
+three git repositories with commits, runs claude-code-statusline from this checkout on them, and photographs its
+coloured output in headless Chrome.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SID = "5f0c2d1e-7a4b-4c3d-9e8f-1a2b3c4d5e6f"
 MODEL = "claude-opus-5-5"
-# made-up prices per token, in the shape of the price table cc-statusline downloads
+# made-up prices per token, in the shape of the price table claude-code-statusline downloads
 PRICES = {MODEL: {"input": 5e-6, "output": 2.5e-5, "cache_write": 6.25e-6, "cache_write_1h": 1e-5,
                   "cache_read": 5e-7}}
 REPOS = ("payments-api", "billing-service", "web-app")
@@ -58,12 +58,12 @@ def main() -> None:
 def build(root: Path, now: float):
     claude, code = root / "claude", root / "code"
     env = {**os.environ, "HOME": str(root / "home"), "CLAUDE_CONFIG_DIR": str(claude), "XDG_CACHE_HOME": str(root / "cache"),
-           "XDG_CONFIG_HOME": str(root / "config"), "CC_STATUSLINE_CONFIG": str(root / "config.json"),
-           "CC_STATUSLINE_OFFLINE": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+           "XDG_CONFIG_HOME": str(root / "config"), "CLAUDE_CODE_STATUSLINE_CONFIG": str(root / "config.json"),
+           "CLAUDE_CODE_STATUSLINE_OFFLINE": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
            "PYTHONPATH": str(ROOT / "src")}
     (root / "home").mkdir()
     (root / "config.json").write_text(json.dumps({"issue_url": "https://tracker.example.com/browse/{key}"}))
-    cache = root / "cache" / "cc-statusline"
+    cache = root / "cache" / "claude-code-statusline"
     cache.mkdir(parents=True)
     (cache / "prices-v2.json").write_text(json.dumps(PRICES))
 
@@ -200,13 +200,13 @@ def subagents(transcript: Path, now: float) -> None:
         write_jsonl(folder / f"agent-{name}.jsonl", [response(i, now - ago + i * 20, SID, Path("/"), usage) for i in range(1)])
 
 
-# --- running cc-statusline and photographing it ---
+# --- running claude-code-statusline and photographing it ---
 
 def run(args, env: dict, stdin: str = "") -> str:
-    r = subprocess.run([sys.executable, "-m", "cc_statusline", *args], input=stdin, env=env, capture_output=True,
-                       text=True, timeout=120)
+    r = subprocess.run([sys.executable, "-m", "claude_code_statusline", *args], input=stdin, env=env,
+                       capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
-        raise SystemExit(f"cc-statusline {' '.join(args)} failed:\n{r.stderr}")
+        raise SystemExit(f"claude-code-statusline {' '.join(args)} failed:\n{r.stderr}")
     return r.stdout
 
 

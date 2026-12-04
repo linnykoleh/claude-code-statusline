@@ -1,11 +1,11 @@
-# cc-statusline
+# claude-code-statusline
 
 A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code): the model, branch and session time,
 how full the context is and how much of your usage limits is left, what Claude is doing right now (tools, subagents,
 todos), the lines it changed and your commits, and how many tokens and dollars you use today, this week and over
 months.
 
-![cc-statusline in a terminal: model, branch and session time; context and usage limit bars; running and finished tools; a running subagent; the current todo; lines changed, commits and tokens; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
+![claude-code-statusline in a terminal: model, branch and session time; context and usage limit bars; running and finished tools; a running subagent; the current todo; lines changed, commits and tokens; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
 
 *Made-up data. Lines with nothing to show are left out, and every line can be turned off.*
 
@@ -20,20 +20,20 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/m
 ```
 
 The computer needs only `curl` and Claude Code: no Python, Homebrew or administrator rights. The script installs
-what is missing, then the `cc-statusline` command, and makes it Claude Code's status line:
+what is missing, then the `claude-code-statusline` command, and makes it Claude Code's status line:
 
 | What | Why | How |
 |---|---|---|
-| [uv](https://docs.astral.sh/uv/) | installs and runs `cc-statusline` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
-| Python | runs `cc-statusline` (3.9 or later) | downloaded by uv for `cc-statusline` alone; a Python already on the computer is not used |
-| `cc-statusline` | this tool, no other packages | `uv tool install` |
-| the status line | Claude Code runs `cc-statusline` on every status line update | `cc-statusline install` backs up `~/.claude/settings.json`, sets `cc-statusline` as the status line command and keeps your previous status line for `uninstall` to put back |
+| [uv](https://docs.astral.sh/uv/) | installs and runs `claude-code-statusline` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
+| Python | runs `claude-code-statusline` (3.9 or later) | downloaded by uv for `claude-code-statusline` alone; a Python already on the computer is not used |
+| `claude-code-statusline` | this tool, no other packages | `uv tool install` |
+| the status line | Claude Code runs `claude-code-statusline` on every status line update | `claude-code-statusline install` backs up `~/.claude/settings.json`, sets `claude-code-statusline` as the status line command and keeps your previous status line for `uninstall` to put back |
 
 The new lines appear on Claude Code's next status line update: send a message or restart Claude Code.
 
 When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`):
-open a new terminal to run `cc-statusline` yourself. Claude Code does not need it, it runs `cc-statusline` by its
-full path.
+open a new terminal to run `claude-code-statusline` yourself. Claude Code does not need it, it runs
+`claude-code-statusline` by its full path.
 
 git is optional: without it the issue key from the branch is not shown and the commit counts stay at 0. On macOS
 git comes with the Command Line Tools (`xcode-select --install`). On Ubuntu and Debian `curl` may be missing:
@@ -44,7 +44,7 @@ Already have uv? Install directly, then make it the status line:
 ```bash
 uv tool install https://github.com/linnykoleh/claude-code-statusline/archive/refs/heads/main.tar.gz
 # or, with git: pipx install git+https://github.com/linnykoleh/claude-code-statusline
-cc-statusline install
+claude-code-statusline install
 ```
 
 From a clone:
@@ -66,8 +66,16 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/m
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded cc-statusline 0.1.0 -> 0.2.0`. `cc-statusline --version`
-shows the version you have. Claude Code keeps using the same command, so there is nothing to set up again.
+The script prints the version change, for example `Upgraded claude-code-statusline 0.1.0 -> 0.2.0`.
+`claude-code-statusline --version` shows the version you have. Claude Code keeps using the same command, so there is
+nothing to set up again, with one exception:
+
+**0.2.0 renames the command** from `cc-statusline` to `claude-code-statusline`. Re-running the installer, or
+`claude-code-statusline install` after `uv tool upgrade --reinstall claude-code-statusline-cli`, moves Claude Code's
+status line to the new name and keeps the status line you had before for `uninstall`; until then Claude Code runs a
+command that is gone. Your settings and cache move to the new name by themselves, to `~/.config/claude-code-statusline`
+and `~/.cache/claude-code-statusline`. The environment variables change likewise: `CC_STATUSLINE_CONFIG` is now
+`CLAUDE_CODE_STATUSLINE_CONFIG` and `CC_STATUSLINE_OFFLINE` is `CLAUDE_CODE_STATUSLINE_OFFLINE`.
 
 ## The lines
 
@@ -93,7 +101,7 @@ red, and the context and usage limit bars and their percentages by how full they
 
 ## Settings
 
-Optional, in `~/.config/cc-statusline/config.json`:
+Optional, in `~/.config/claude-code-statusline/config.json`:
 
 ```json
 {
@@ -110,13 +118,13 @@ Optional, in `~/.config/cc-statusline/config.json`:
 | `repo_dirs` | also count commits in every repo under these folders (up to 3 levels deep) |
 | `lines` | turn single lines off |
 | `base_command` | another status line command whose output goes above ours; not set unless you set it (0.1.0 kept the status line you had here and showed it above; the next install moves it to `previous_command`) |
-| `previous_command` | the status line you had before `cc-statusline install`; `cc-statusline uninstall` puts it back |
+| `previous_command` | the status line you had before `claude-code-statusline install`; `claude-code-statusline uninstall` puts it back |
 
-Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOME` (cache, default `~/.cache`), `CC_STATUSLINE_CONFIG` (settings file), `CC_STATUSLINE_OFFLINE=1` (never download prices).
+Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOME` (cache, default `~/.cache`), `CLAUDE_CODE_STATUSLINE_CONFIG` (settings file), `CLAUDE_CODE_STATUSLINE_OFFLINE=1` (never download prices).
 
 ## How it works
 
-- Claude Code runs `cc-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
+- Claude Code runs `claude-code-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
 - The session's tools, todos, name, tokens and output speed come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
 - The branch and the `*` come from a `git status` that takes no locks, so it does not get in the way of your own git commands. Programs that a repository's own config names are not run: no fsmonitor hook, filter or gpg, and with git 2.45 or later no fetch either. A `.git` that came with a download cannot get them run by the status line looking at the folder.
 - Usage over days and months comes from all transcripts (sessions and their subagents). They are read in the background at most every 5 minutes, and only files that changed are read again. The agents line refreshes every 5 seconds. Rendering reads the cached numbers, so it stays fast.
@@ -126,16 +134,16 @@ Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOM
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/main/install.sh | bash -s -- --uninstall
-# or: cc-statusline uninstall && uv tool uninstall claude-code-statusline-cli
-# or, installed with pipx: cc-statusline uninstall && pipx uninstall claude-code-statusline-cli
+# or: claude-code-statusline uninstall && uv tool uninstall claude-code-statusline-cli
+# or, installed with pipx: claude-code-statusline uninstall && pipx uninstall claude-code-statusline-cli
 ```
 
-This puts the status line you had before back in `~/.claude/settings.json` and removes the cache. A status line you have switched to since then stays as it is. Settings in `~/.config/cc-statusline` are kept, and uv stays installed.
+This puts the status line you had before back in `~/.claude/settings.json` and removes the cache. A status line you have switched to since then stays as it is. Settings in `~/.config/claude-code-statusline` are kept, and uv stays installed.
 
 ## Troubleshooting
 
-- **`cc-statusline: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal. The status line works either way: Claude Code runs it by its full path.
-- **The lines do not appear.** Claude Code reloads the status line on its next update; send a message or restart it. Check that `~/.claude/settings.json` has `"statusLine": {"type": "command", "command": ".../cc-statusline"}`.
+- **`claude-code-statusline: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal. The status line works either way: Claude Code runs it by its full path.
+- **The lines do not appear.** Claude Code reloads the status line on its next update; send a message or restart it. Check that `~/.claude/settings.json` has `"statusLine": {"type": "command", "command": ".../claude-code-statusline"}`.
 - **Usage lines are missing right after installing.** The first scan of your transcripts runs in the background and takes a few seconds per GB of history.
 - **No context bar or usage limits.** Claude Code sends them in newer versions, and the limits only on Pro and Max plans. Update Claude Code; the other lines work without them.
 - **Old days are missing.** Claude Code deletes transcripts older than 30 days by default. Keep a year with `"cleanupPeriodDays": 365` in `~/.claude/settings.json`.
@@ -147,11 +155,11 @@ This puts the status line you had before back in `~/.claude/settings.json` and r
 ```bash
 mise install          # uv
 mise run test         # or: uv run --group dev pytest -q
-echo '{}' | uv run cc-statusline
+echo '{}' | uv run claude-code-statusline
 uv run python demo/make_demo.py   # redraw demo/statusline.png on made-up data (needs Google Chrome or Chromium)
 ```
 
-Bump `__version__` in `src/cc_statusline/__init__.py` with each release: the installer then prints the version
+Bump `__version__` in `src/claude_code_statusline/__init__.py` with each release: the installer then prints the version
 change, and `uv tool upgrade` picks it up without `--reinstall`.
 
-Code in `src/cc_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `session.py` follows the current session, `agents.py` its subagents, `render.py` the text and colours, `cli.py` rendering, background refreshes and install.
+Code in `src/claude_code_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `session.py` follows the current session, `agents.py` its subagents, `render.py` the text and colours, `cli.py` rendering, background refreshes and install.
