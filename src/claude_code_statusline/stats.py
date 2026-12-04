@@ -10,8 +10,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from cc_statusline.pricing import Prices
-from cc_statusline.usage import Tokens, add_tokens, cost_of, daily_tokens, recent_responses, scan, total_tokens
+from claude_code_statusline.pricing import Prices
+from claude_code_statusline.usage import Tokens, add_tokens, cost_of, daily_tokens, recent_responses, scan, total_tokens
 
 BLOCK_SECONDS = 5 * 3600  # Claude usage limits reset in 5-hour windows
 REPO_LOOKBACK_DAYS = 30   # repos where you ran Claude in this many days are checked for commits

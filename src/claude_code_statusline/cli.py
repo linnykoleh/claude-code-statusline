@@ -1,6 +1,6 @@
-"""cc-statusline: a Claude Code status line.
+"""claude-code-statusline: a Claude Code status line.
 
-Claude Code runs `cc-statusline` and passes the session as JSON on stdin. It prints:
+Claude Code runs `claude-code-statusline` and passes the session as JSON on stdin. It prints:
 
   [Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
   Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m) │ Week ████░░░░░░ 38% (resets in 3d 4h)
@@ -30,16 +30,18 @@ import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from cc_statusline import __version__, render, session
-from cc_statusline.agents import agents_summary
-from cc_statusline.config import config_path, load_config, save_config
-from cc_statusline.pricing import load_prices
-from cc_statusline.stats import read_summary, run_git, summarize, write_summary
+from claude_code_statusline import OLD_NAME, __version__, render, session
+from claude_code_statusline.agents import agents_summary
+from claude_code_statusline.config import adopt_old_folder, config_path, load_config, save_config
+from claude_code_statusline.pricing import load_prices
+from claude_code_statusline.stats import read_summary, run_git, summarize, write_summary
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 PROJECTS_DIR = CLAUDE_DIR / "projects"
 SETTINGS = CLAUDE_DIR / "settings.json"
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cc-statusline"
+# the cache of versions before 0.2.0 was in a folder of another name: adopt_old_folder moves it here where it is first
+# used, which is drawing the status line, a refresh, and uninstall
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "claude-code-statusline"
 
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
@@ -48,19 +50,20 @@ STALE_LOCK = 120        # seconds; an older refresh lock was left by a crashed r
 SESSION_SYNC_LIMIT = 1 << 20  # bytes of new transcript read while rendering; more is read in the background
 GIT_TIMEOUT = 1         # seconds for git status; a slow one still leaves the branch shown
 KEEP_DAYS = 30          # days the cache keeps the state of a session nobody looks at
-NESTED_ENV = "CC_STATUSLINE_NESTED"  # set for the status line you had before: a cc-statusline in it prints nothing
+NESTED_ENV = "CLAUDE_CODE_STATUSLINE_NESTED"  # set for the status line you had before: ours in it prints nothing
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="cc-statusline",
+        prog="claude-code-statusline",
         description="A Claude Code status line: model, branch, context, limits, tools, agents, todos, lines changed, "
                     "commits, tokens and cost, today and over months.",
         epilog="Without a command it renders the status line from the session JSON on stdin (Claude Code does this).",
     )
-    parser.add_argument("--version", action="version", version=f"cc-statusline {__version__}")
+    parser.add_argument("--version", action="version", version=f"claude-code-statusline {__version__}")
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("install", help="use cc-statusline as Claude Code's status line (uninstall puts yours back)")
+    sub.add_parser("install", help="use claude-code-statusline as Claude Code's status line "
+                                   "(uninstall puts yours back)")
     sub.add_parser("uninstall", help="restore the status line you had before")
     sub.add_parser("refresh", help="recompute usage, cost and commits now")
     agents = sub.add_parser("refresh-agents", help=argparse.SUPPRESS)
@@ -86,7 +89,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 def render_statusline(raw: str) -> int:
     if os.environ.get(NESTED_ENV):
-        return 0  # we run inside the status line shown above ours; the outer cc-statusline prints our lines once
+        return 0  # we run inside the status line shown above ours; the outer one prints our lines once
     try:
         data = json.loads(raw or "{}")
     except ValueError:
@@ -105,6 +108,7 @@ def render_statusline(raw: str) -> int:
     if base:
         add(run_base(base, raw))
 
+    adopt_old_folder(CACHE_DIR)
     summary = read_summary(CACHE_DIR / "summary.json")
     if summary is None or now - summary.get("generated", 0) > SUMMARY_MAX_AGE:
         spawn("refresh")
@@ -268,7 +272,7 @@ def spawn(*args: str) -> None:
     package: python -m puts its working folder first on sys.path, and the status line runs in the session's project,
     where a json.py from a download would otherwise be imported and run."""
     try:
-        subprocess.Popen([sys.executable, "-m", "cc_statusline", *args], stdin=subprocess.DEVNULL,
+        subprocess.Popen([sys.executable, "-m", "claude_code_statusline", *args], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                          cwd=str(Path(__file__).resolve().parents[1]))
     except OSError:
@@ -281,6 +285,7 @@ def locked(name: str, fn) -> int:
     """Run fn unless another process is already doing the same refresh. Only here is the cache folder created: the
     writers do not create it, so a refresh that outlives an uninstall cannot bring the cache back."""
     lock = CACHE_DIR / f".{name}.lock"
+    adopt_old_folder(CACHE_DIR)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     try:
         if time.time() - lock.stat().st_mtime > STALE_LOCK:  # left over from a crashed run
@@ -308,8 +313,9 @@ def locked(name: str, fn) -> int:
 
 
 def remove_cache() -> None:
-    """Remove the cache folder. It is renamed away first, in one step, so that a refresh writing at that moment finds
-    no folder instead of keeping the removal from finishing."""
+    """Remove the cache folder, also one that still has the old name. It is renamed away first, in one step, so that a
+    refresh writing at that moment finds no folder instead of keeping the removal from finishing."""
+    adopt_old_folder(CACHE_DIR)
     gone = CACHE_DIR.with_name(f".{CACHE_DIR.name}-removed-{os.getpid()}")
     try:
         CACHE_DIR.rename(gone)
@@ -358,12 +364,12 @@ def refresh_agents(transcript: Path) -> None:
 # --- install / uninstall ---
 
 def own_command() -> str:
-    return shutil.which("cc-statusline") or str(Path(sys.argv[0]).absolute())
+    return shutil.which("claude-code-statusline") or str(Path(sys.argv[0]).absolute())
 
 
 def is_ours(command: str) -> bool:
-    """Whether a status line command runs cc-statusline itself, by any path or by its bare name, also with
-    VAR=value words, or env, exec, command or nohup, in front of it."""
+    """Whether a status line command runs claude-code-statusline itself, or cc-statusline, its name before 0.2.0, by
+    any path or by its bare name, also with VAR=value words, or env, exec, command or nohup, in front of it."""
     try:
         words = shlex.split(command)
     except ValueError:
@@ -371,7 +377,7 @@ def is_ours(command: str) -> bool:
     while words and (words[0] in ("env", "exec", "command", "nohup") or words[0].startswith("-")
                      or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", words[0])):
         words = words[1:]
-    return bool(words) and os.path.basename(os.path.expanduser(words[0])) == "cc-statusline"
+    return bool(words) and os.path.basename(os.path.expanduser(words[0])) in ("claude-code-statusline", OLD_NAME)
 
 
 def short(command: str) -> str:
@@ -441,11 +447,12 @@ def install() -> int:
               f"{short(cfg['previous_command'])}")
     if current and not is_ours(current):  # the status line you have now comes back with uninstall
         if cfg.get("previous_command") != current:
-            print(f"Your current status line is kept for cc-statusline uninstall to put back: {short(current)}")
+            print(f"Your current status line is kept for claude-code-statusline uninstall to put back: "
+                  f"{short(current)}")
         cfg["previous_command"] = current
     for key in ("previous_command", "base_command"):
         if is_ours(cfg.get(key) or ""):
-            del cfg[key]  # it would run cc-statusline inside itself, or put it back after an uninstall
+            del cfg[key]  # it would run claude-code-statusline inside itself, or put it back after an uninstall
     cfg.setdefault("previous_command", "")  # also marks the config as written by this version
     if cfg.get("base_command"):
         print(f"Shown above our lines: {short(cfg['base_command'])} (remove base_command from {config_path()} "
@@ -477,6 +484,6 @@ def uninstall() -> int:
             print("Removed the status line from Claude Code settings.")
         write_settings(settings)
     elif current:
-        print(f"Claude Code's status line is not cc-statusline, so it stays as it is: {short(current)}")
+        print(f"Claude Code's status line is not claude-code-statusline, so it stays as it is: {short(current)}")
     remove_cache()  # a refresh still running cannot write it back: see locked()
     return 0

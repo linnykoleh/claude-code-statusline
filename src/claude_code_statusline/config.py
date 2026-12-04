@@ -1,4 +1,4 @@
-"""User settings in ~/.config/cc-statusline/config.json (all optional).
+"""User settings in ~/.config/claude-code-statusline/config.json (all optional).
 
 {
   "issue_url": "https://your-tracker/browse/{key}",   # makes the issue key in the branch name a link
@@ -16,19 +16,36 @@ import json
 import os
 from pathlib import Path
 
+from claude_code_statusline import OLD_NAME
+
 LINES = ("session", "context", "tools", "agents", "todos", "work", "usage", "week", "burn")
 
 
 def config_path() -> Path:
-    if os.environ.get("CC_STATUSLINE_CONFIG"):
-        return Path(os.environ["CC_STATUSLINE_CONFIG"])
+    if os.environ.get("CLAUDE_CODE_STATUSLINE_CONFIG"):
+        return Path(os.environ["CLAUDE_CODE_STATUSLINE_CONFIG"])
     base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    return base / "cc-statusline" / "config.json"
+    return base / "claude-code-statusline" / "config.json"
+
+
+def adopt_old_folder(folder: Path) -> None:
+    """Move what versions before 0.2.0 kept in the folder named cc-statusline to this one, once: only when this one
+    does not exist yet, so that nothing in it is overwritten. Quietly, since what the status line prints is what
+    Claude Code shows."""
+    old = folder.with_name(OLD_NAME)
+    try:
+        if not os.path.lexists(folder) and old.is_dir():
+            old.rename(folder)
+    except OSError:
+        pass  # another run moved it first, or it cannot be moved: it stays where it is
 
 
 def load_config(strict: bool = False) -> dict:
     """The settings, with every line on unless turned off. A file that is not a valid JSON object counts as empty,
-    or, with strict (before the file is written back), raises ValueError so that it is not overwritten."""
+    or, with strict (before the file is written back), raises ValueError so that it is not overwritten. The first
+    load moves the folder of versions before 0.2.0 to the new name, unless the environment names the file."""
+    if not os.environ.get("CLAUDE_CODE_STATUSLINE_CONFIG"):
+        adopt_old_folder(config_path().parent)
     try:
         cfg = json.loads(config_path().read_text())
     except FileNotFoundError:

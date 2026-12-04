@@ -8,7 +8,7 @@ import re
 import time
 from typing import Dict, List, Optional
 
-from cc_statusline.usage import parse_ts
+from claude_code_statusline.usage import parse_ts
 
 DIM, BOLD, RESET = "\033[2m", "\033[1m", "\033[0m"
 RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = (f"\033[{n}m" for n in (31, 32, 33, 34, 35, 36))

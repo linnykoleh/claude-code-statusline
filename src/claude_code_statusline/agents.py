@@ -13,8 +13,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, Optional
 
-from cc_statusline.pricing import Prices
-from cc_statusline.usage import Tokens, add_tokens, cost_of, parse_file, parse_ts, total_tokens
+from claude_code_statusline.pricing import Prices
+from claude_code_statusline.usage import Tokens, add_tokens, cost_of, parse_file, parse_ts, total_tokens
 
 RUNNING_SECONDS = 60  # an agent counts as running if its transcript changed this recently
 
