@@ -45,6 +45,7 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cl
 
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
+REFRESH_INTERVAL = 10   # seconds; install has Claude Code also run the status line this often, not only on prompts
 BASE_TIMEOUT = 5        # seconds for the status line you had before
 STALE_LOCK = 120        # seconds; an older refresh lock was left by a crashed run
 SESSION_SYNC_LIMIT = 1 << 20  # bytes of new transcript read while rendering; more is read in the background
@@ -450,6 +451,8 @@ def install() -> int:
             print(f"Your current status line is kept for claude-code-statusline uninstall to put back: "
                   f"{short(current)}")
         cfg["previous_command"] = current
+    if not is_ours(current):
+        cfg.pop("refresh_interval_added", None)  # the flag is about an earlier install; an interval here is its own
     for key in ("previous_command", "base_command"):
         if is_ours(cfg.get(key) or ""):
             del cfg[key]  # it would run claude-code-statusline inside itself, or put it back after an uninstall
@@ -457,8 +460,12 @@ def install() -> int:
     if cfg.get("base_command"):
         print(f"Shown above our lines: {short(cfg['base_command'])} (remove base_command from {config_path()} "
               "to hide it)")
+    installed = {**status_line, "type": "command", "command": me}  # keeps keys such as padding and refreshInterval
+    if "refreshInterval" not in installed:
+        installed["refreshInterval"] = REFRESH_INTERVAL
+        cfg["refresh_interval_added"] = True  # uninstall takes out an interval that install added, and no other
     save_config(cfg)
-    settings["statusLine"] = {**status_line, "type": "command", "command": me}  # keeps keys such as padding
+    settings["statusLine"] = installed
     write_settings(settings)
     print(f"Claude Code now uses {me} as its status line. Settings: {config_path()}")
     spawn("refresh")
@@ -475,9 +482,13 @@ def uninstall() -> int:
     # a config without previous_command was written by 0.1.0, which kept the status line you had as base_command
     previous = cfg.get("previous_command") if "previous_command" in cfg else cfg.get("base_command")
     previous = previous if previous and not is_ours(previous) else ""
+    added_interval = cfg.pop("refresh_interval_added", None)  # set when install added the refreshInterval
     if is_ours(current):
         if previous:
-            settings["statusLine"] = {**status_line, "type": "command", "command": previous}
+            restored = {**status_line, "type": "command", "command": previous}
+            if added_interval:
+                restored.pop("refreshInterval", None)  # install added it: it was not part of the status line you had
+            settings["statusLine"] = restored
             print(f"Restored your previous status line: {short(previous)}")
         else:
             settings.pop("statusLine", None)
@@ -485,5 +496,7 @@ def uninstall() -> int:
         write_settings(settings)
     elif current:
         print(f"Claude Code's status line is not claude-code-statusline, so it stays as it is: {short(current)}")
+    if added_interval is not None:
+        save_config(cfg)  # the flag goes: the status line it told about is no longer ours
     remove_cache()  # a refresh still running cannot write it back: see locked()
     return 0
