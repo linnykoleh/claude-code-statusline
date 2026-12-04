@@ -6,7 +6,8 @@
   "lines": {"session": true, "context": true, "tools": true, "agents": true, "todos": true,
             "work": true, "usage": true, "week": true, "burn": true},
   "base_command": "another status line command, shown above ours",
-  "previous_command": "the status line you had before installing; uninstall puts it back"
+  "previous_command": "the status line you had before installing; uninstall puts it back",
+  "refresh_interval_added": true   # install gave the status line a refreshInterval; uninstall takes it out again
 }
 """
 

@@ -646,7 +646,8 @@ def test_install_keeps_the_old_status_line_for_uninstall(claude_home):
     settings.write_text(json.dumps({"model": "opus", "statusLine": {"type": "command", "command": "my-hud"}}))
 
     assert cli.main(["install"]) == 0
-    assert json.loads(settings.read_text()) == {"model": "opus", "statusLine": {"type": "command", "command": "/bin/claude-code-statusline"}}
+    assert json.loads(settings.read_text()) == {"model": "opus", "statusLine": {
+        "type": "command", "command": "/bin/claude-code-statusline", "refreshInterval": 10}}
     cfg = json.loads((claude_home / "config.json").read_text())
     assert cfg["previous_command"] == "my-hud" and "base_command" not in cfg  # kept, not shown above ours
     assert list(claude_home.glob("settings.json.bak-*"))
@@ -690,7 +691,8 @@ def test_install_replaces_the_command_of_an_old_install_without_keeping_it_as_th
     old = {"type": "command", "command": "/home/me/.local/bin/cc-statusline", "padding": 0}
     settings.write_text(json.dumps({"statusLine": old}))
     assert cli.main(["install"]) == 0
-    assert json.loads(settings.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline")
+    assert json.loads(settings.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline",
+                                                                  refreshInterval=10)
     assert not json.loads(config.read_text())["previous_command"]  # the old command is not a status line to put back
 
     settings.write_text(json.dumps({"statusLine": old}))
@@ -749,7 +751,8 @@ def test_install_keeps_the_status_line_you_have_now(claude_home, capsys):
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "new-hud", "padding": 0}}))
     assert cli.main(["install"]) == 0
     assert json.loads(config.read_text())["previous_command"] == "new-hud"
-    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "/bin/claude-code-statusline", "padding": 0}
+    assert json.loads(settings.read_text())["statusLine"] == {
+        "type": "command", "command": "/bin/claude-code-statusline", "padding": 0, "refreshInterval": 10}
     assert "new-hud" in capsys.readouterr().out
 
 
@@ -887,6 +890,75 @@ def test_running_install_again_leaves_the_settings_file_alone(claude_home):
     assert list(claude_home.glob("settings.json.bak-*")) == backups
 
 
+# --- Claude Code runs the status line every 10 seconds, so that what the background counts shows without a prompt ---
+
+def test_install_has_claude_code_run_the_status_line_every_10_seconds(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud", "padding": 2}}))
+    assert cli.main(["install"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == {
+        "type": "command", "command": "/bin/claude-code-statusline", "padding": 2, "refreshInterval": 10}
+    assert json.loads(config.read_text())["refresh_interval_added"] is True  # so that uninstall takes it out again
+
+
+@pytest.mark.parametrize("command", ["my-hud", "/home/me/.local/bin/claude-code-statusline"])
+def test_install_keeps_the_refresh_interval_a_status_line_already_has(claude_home, command):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": command, "refreshInterval": 30}}))
+    assert cli.main(["install"]) == 0
+    assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == 30  # yours, on whichever status line
+    assert "refresh_interval_added" not in json.loads(config.read_text())  # nothing added: uninstall leaves it
+
+
+def test_uninstall_takes_out_the_refresh_interval_install_added_and_leaves_yours(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    hud = {"type": "command", "command": "my-hud", "padding": 2}
+    settings.write_text(json.dumps({"statusLine": hud}))
+    assert cli.main(["install"]) == 0
+    assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == 10
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == hud  # as it was, without our interval
+    assert "refresh_interval_added" not in json.loads(config.read_text())  # the flag goes too
+
+    hud["refreshInterval"] = 30
+    settings.write_text(json.dumps({"statusLine": hud}))
+    assert cli.main(["install"]) == 0
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == hud  # an interval you had stays
+
+
+def test_uninstall_copes_with_an_interval_that_is_gone_though_install_added_it(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "/bin/claude-code-statusline"}}))
+    config.write_text(json.dumps({"previous_command": "my-hud", "refresh_interval_added": True}))  # you took it out
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud"}
+    assert "refresh_interval_added" not in json.loads(config.read_text())
+
+
+def test_a_status_line_that_is_not_ours_does_not_inherit_the_flag_of_an_earlier_install(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    config.write_text(json.dumps({"previous_command": "", "refresh_interval_added": True}))  # an earlier install's
+    own = {"type": "command", "command": "other-hud", "refreshInterval": 10}  # switched to since, interval its own
+    settings.write_text(json.dumps({"statusLine": own}))
+    assert cli.main(["install"]) == 0
+    assert "refresh_interval_added" not in json.loads(config.read_text())
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == own  # its interval is not ours to take out
+
+
+def test_installing_over_our_own_status_line_keeps_the_interval_and_the_flag(claude_home):
+    settings, config = claude_home / "settings.json", claude_home / "config.json"
+    ours = {"type": "command", "command": "/old/place/claude-code-statusline", "refreshInterval": 10}  # an upgrade
+    settings.write_text(json.dumps({"statusLine": ours}))
+    config.write_text(json.dumps({"previous_command": "my-hud", "refresh_interval_added": True}))
+    assert cli.main(["install"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == dict(ours, command="/bin/claude-code-statusline")
+    assert json.loads(config.read_text())["refresh_interval_added"] is True
+    assert cli.main(["uninstall"]) == 0
+    assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud"}
+
+
 # --- what a version before 0.2.0 left behind: its settings and cache folders, named cc-statusline ---
 
 @pytest.fixture
@@ -978,7 +1050,8 @@ def test_an_old_install_is_taken_over_with_its_settings_and_its_previous_status_
         json.dumps({"previous_command": "my-hud", "issue_url": "https://tracker.test/browse/{key}"}))
 
     assert cli.main(["install"]) == 0
-    assert json.loads(cli.SETTINGS.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline")
+    assert json.loads(cli.SETTINGS.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline",
+                                                                      refreshInterval=10)
     cfg = json.loads((config_dir / "config.json").read_text())
     assert cfg["previous_command"] == "my-hud" and cfg["issue_url"] == "https://tracker.test/browse/{key}"
     assert not old_name(config_dir).exists()
