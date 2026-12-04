@@ -602,6 +602,18 @@ def test_filters_from_your_own_git_config_keep_the_changes_mark(tmp_path, monkey
     assert cli.git_status(str(repo)) == ("main", True)
 
 
+def test_what_runs_in_the_background_runs_in_the_folder_that_holds_the_package(tmp_path, monkeypatch):
+    # python -m puts its working folder first on sys.path, so a json.py in a project would be imported instead
+    started = []
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda argv, **kw: started.append(kw))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "json.py").write_text("raise SystemExit('planted')\n")
+
+    cli.spawn("refresh")
+
+    assert (Path(started[0]["cwd"]) / "cc_statusline" / "cli.py").samefile(cli.__file__)
+
+
 # --- install / uninstall ---
 
 @pytest.fixture
