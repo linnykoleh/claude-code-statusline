@@ -433,6 +433,20 @@ def status_line_of(settings: dict) -> dict:
     return status_line if isinstance(status_line, dict) else {}
 
 
+def count_usage_first_time() -> None:
+    """Count the history before install ends, not in the background: until summary.json exists the status line draws
+    without the usage, week and burn lines and without the commits, and the first prompt after installing would show
+    it that way. The install is done by now, so a failure is reported but does not fail it: the background tries
+    again."""
+    print("Counting your Claude usage for the first time (this can take a few seconds)…", flush=True)
+    try:
+        locked("summary", refresh_summary)
+    except Exception as e:
+        print(f"Could not count your usage now ({type(e).__name__}: {e}); the background will try again.",
+              file=sys.stderr)
+        spawn("refresh")
+
+
 def install() -> int:
     loaded = load_settings_and_config()
     if loaded is None:
@@ -468,7 +482,11 @@ def install() -> int:
     settings["statusLine"] = installed
     write_settings(settings)
     print(f"Claude Code now uses {me} as its status line. Settings: {config_path()}")
-    spawn("refresh")
+    adopt_old_folder(CACHE_DIR)  # numbers that an older version cached are not a first time
+    if read_summary(CACHE_DIR / "summary.json") is None:
+        count_usage_first_time()
+    else:
+        spawn("refresh")
     return 0
 
 
