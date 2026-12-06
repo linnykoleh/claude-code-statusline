@@ -321,13 +321,21 @@ def test_context_line_colours_by_how_full_it_is():
     now = 1_000_000.0
     line = render.context_line(61, {"used_percentage": 28, "resets_at": now + 2 * 3600 + 45 * 60},
                                {"used_percentage": 38, "resets_at": now + 3 * 86400 + 4 * 3600}, now)
-    assert plain(line) == ("Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m)"
-                           " │ Week ████░░░░░░ 38% (resets in 3d 4h)")
+    assert plain(line) == ("Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m)"
+                           " │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)")
     assert f"{render.YELLOW}61%" in line and f"{render.BLUE}28%" in line
     assert f"{render.GREEN}30%" in render.context_line(30, None, None, now)
     assert f"{render.RED}85%" in render.context_line(85, None, {"used_percentage": 95}, now)
     assert f"{render.RED}95%" in render.context_line(None, None, {"used_percentage": 95}, now)
     assert render.context_line(None, None, None, now) is None
+
+
+def test_bars_fill_whole_cells_and_light_up_at_any_use():
+    bars = [plain(render.bar(f, render.BLUE)) for f in (0, 0.001, 0.05, 0.28, 1, 1.5, -0.2)]
+    assert bars == ["░" * 14, "█" + "░" * 13, "█" + "░" * 13, "█" * 4 + "░" * 10, "█" * 14, "█" * 14, "░" * 14]
+    assert all(len(b) == render.BAR_CELLS and set(b) <= {"█", "░"}  # no cell filled in part: no gap before the track
+               for b in (plain(render.bar(n / 1000, render.BLUE)) for n in range(1001)))
+    assert style(render.bar(0.05, render.BLUE), "█") == {("34",)} and style(render.bar(0.05, render.BLUE), "░") == DIMMED
 
 
 def test_tools_line_shows_what_runs_and_what_ran_most():
@@ -457,7 +465,8 @@ def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch
     assert cli.render_statusline(json.dumps(data)) == 0
     assert [plain(line) for line in capsys.readouterr().out.splitlines()] == [
         "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 33 tok/s",
-        "Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m) │ Week ████░░░░░░ 38% (resets in 3d 4h)",
+        "Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m)"
+        " │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)",
         "◐ Edit: refund.py │ ✓ Read ×1",
         "▸ Add the retry limit (0/1)",
         "+97 −37 │ Tokens 6k (in 10 · out 100 · cache 6k)",

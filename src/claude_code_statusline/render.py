@@ -13,7 +13,7 @@ from claude_code_statusline.usage import parse_ts
 DIM, BOLD, RESET = "\033[2m", "\033[1m", "\033[0m"
 RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = (f"\033[{n}m" for n in (31, 32, 33, 34, 35, 36))
 SEP = f"{DIM} │ {RESET}"
-BAR_CELLS = 10
+BAR_CELLS = 14  # about 7 % each
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
 
 ISSUE_KEY = re.compile(r"([A-Z][A-Z0-9]+-\d+)")
@@ -80,7 +80,11 @@ def clip(text: str, length: int) -> str:
 
 
 def bar(fraction: float, color: str) -> str:
+    """Whole cells only: a cell filled in part (▌) leaves a gap before the track. Any use at all fills a cell, so a
+    usage limit shows from its first percent."""
     full = max(0, min(BAR_CELLS, round(fraction * BAR_CELLS)))
+    if fraction > 0 and not full:
+        full = 1
     return (c(color, "█" * full) if full else "") + (dim("░" * (BAR_CELLS - full)) if full < BAR_CELLS else "")
 
 

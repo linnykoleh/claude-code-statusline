@@ -3,7 +3,7 @@
 Claude Code runs `claude-code-statusline` and passes the session as JSON on stdin. It prints:
 
   [Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
-  Context ██████░░░░ 61% │ 5h ███░░░░░░░ 28% (resets in 2h 45m) │ Week ████░░░░░░ 38% (resets in 3d 4h)
+  Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
   ◐ Edit: refund.py │ ✓ Read ×6 │ ✓ Bash ×4 │ ✓ Grep ×2
   Agents: ◐ Explore: Finding the retry code (1m 12s) · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
   ▸ Add the retry limit (2/5)
