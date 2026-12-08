@@ -4,7 +4,8 @@ A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code):
 how full the context is and how much of your usage limits is left, what Claude is doing right now (the prompt it works
 on and what it costs, tools, subagents, todos, what went wrong), the lines it changed and your commits, and how many
 tokens and dollars you use in this project and in all of them, today, this week and over months. What every part
-means: [Reading the status line](#reading-the-status-line).
+means: [Reading the status line](#reading-the-status-line). A sound when Claude is done or needs you:
+[see here](#a-sound-when-claude-is-done-or-needs-you).
 
 ![claude-code-statusline in a terminal: model, effort, branch and session time; context and usage limit bars; what the session does, the prompt it works on, running, failed and finished tools; a running subagent; the current todo; lines changed, commits, the pull request and tokens; the project over all its sessions; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
 
@@ -240,6 +241,52 @@ Optional, in `~/.config/claude-code-statusline/config.json`:
 | `refresh_interval_added` | set by `claude-code-statusline install` when it added `refreshInterval: 1` to the status line, so that Claude Code runs it every second, the least it allows: the working mark turns a quarter at each run, and what is counted in the background shows without a new prompt. A run takes about 0.08 s. An upgrade moves the 10 or 2 seconds that earlier versions added to 1; `uninstall` takes the interval out again only when this is set, and an interval you set yourself is never changed |
 
 Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOME` (cache, default `~/.cache`), `CLAUDE_CODE_STATUSLINE_CONFIG` (settings file), `CLAUDE_CODE_STATUSLINE_OFFLINE=1` (never download prices).
+
+## A sound when Claude is done or needs you
+
+The status line only shows what happens; it plays no sound. Claude Code can, with its own
+[hooks](https://docs.anthropic.com/en/docs/claude-code/hooks): a command it runs at the moment something happens. Two
+are worth a sound: `Stop`, when Claude has finished its answer, and `Notification` with `permission_prompt`, when it
+waits for you to allow a tool. Add them to `~/.claude/settings.json`, next to any `hooks` you have there already.
+
+On macOS, with the system's own sounds (others to choose from are in `/System/Library/Sounds`):
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "afplay /System/Library/Sounds/Blow.aiff >/dev/null 2>&1 &" }] }
+    ],
+    "Notification": [
+      { "matcher": "permission_prompt",
+        "hooks": [{ "type": "command", "command": "afplay /System/Library/Sounds/Glass.aiff >/dev/null 2>&1 &" }] }
+    ]
+  }
+}
+```
+
+On Linux, with the freedesktop sound theme and PulseAudio or PipeWire (`paplay`):
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command",
+                    "command": "paplay /usr/share/sounds/freedesktop/stereo/complete.oga >/dev/null 2>&1 &" }] }
+    ],
+    "Notification": [
+      { "matcher": "permission_prompt",
+        "hooks": [{ "type": "command",
+                    "command": "paplay /usr/share/sounds/freedesktop/stereo/dialog-information.oga >/dev/null 2>&1 &" }] }
+    ]
+  }
+}
+```
+
+The `&` at the end lets Claude Code go on without waiting for the sound to finish. The sound plays in every open
+session, so two sessions finishing at once play it twice. Claude Code can also tell you when it has waited for your
+next prompt for a minute (`idle_prompt`) or when an MCP server asks you something (`elicitation_dialog`): add a
+`Notification` entry with that matcher for a sound on those too.
 
 ## How it works
 
