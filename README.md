@@ -132,7 +132,7 @@ the name of the line in brackets.
 |---|---|
 | `◐ #12 1m 14s · $0.42` | the session's state and the prompt it is about. The mark, as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): **◐ green, turning**: Claude is working. **◉ pink**, with `needs you`: Claude waits for your answer (a permission prompt, a question). **○ blue**: Claude is done and waits for your next prompt. `#12`: your twelfth prompt in this session. `1m 14s`: how long Claude has worked on it so far, and once it is done, how long it took. `$0.42`: what this prompt has cost (see [What a prompt costs](#what-a-prompt-costs)) |
 | `idle 3m · cache 2m` | while Claude waits for you: since when, and how long the prompt cache stays warm. `cache cold, next prompt +450k tok`: the cache has expired, so your next prompt writes the whole conversation to it again, which costs more |
-| `◐ skill tdd` | the skill at work in this prompt |
+| `skill tdd` | the skill at work in this prompt |
 | `◐ Edit: refund.py` | the tools running now (at most two) and what they work on: a file, a pattern, a host. A shell command is not shown, only `Bash` |
 | `✗ Bash` | the last tool call that failed in this prompt |
 | `⊘ 1 auto-blocked` | tool calls refused in this prompt: `auto-blocked` by the auto mode's classifier, `rejected` by you, `blocked by rule` by a permission rule |

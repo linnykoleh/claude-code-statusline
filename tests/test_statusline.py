@@ -554,14 +554,14 @@ def test_tools_line_tells_the_turn_and_what_went_wrong_before_the_counts():
              render.alarms_text(happened)]
     line = render.tools_line(running, counts, now, errors, before, after)
     assert plain(line) == (
-        "◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
+        "◐ #12 1m 12s · $0.42 │ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
         " │ ⊘ 1 auto-blocked │ ⚠ API 429 ×2 · hook ✗ Stop · MCP ✗ claude.ai Jira │ ✓ Bash ×12 (2✗) │ ✓ Read ×6"
         " │ ✓ Edit ×5 │ ✓ Grep ×2")
     assert style(line, "✗ Bash") == {("31",), ("36",)} and style(line, "(2") == DIMMED
     assert style(line, "#12 1m 12s · $0.42") == style(line, "1 auto-blocked") == DIMMED  # numbers stay dim
     # what does not fit the terminal goes, from the end: the counts first
     narrow = plain(render.tools_line(running, counts, now, errors, before, after, width=98))
-    assert narrow == "◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
+    assert narrow == "◐ #12 1m 12s · $0.42 │ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
     assert plain(render.tools_line({}, counts, now, None, [render.turn_text(busy, None, now, "working")], [],
                                    width=10)) == (
         "◐ #12 1m 12s")  # the first part stays, however narrow

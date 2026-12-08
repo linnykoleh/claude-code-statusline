@@ -266,8 +266,9 @@ def waiting_text(turn: Optional[dict], cache, now: float) -> Optional[str]:
 
 
 def skill_text(skill: str) -> Optional[str]:
-    """The skill at work in the turn, by its own name: superpowers:test-driven-development is test-driven-development."""
-    return f"{c(YELLOW, '◐')} {dim('skill')} {c(CYAN, clip(skill.rsplit(':', 1)[-1], 30))}" if skill else None
+    """The skill at work in the turn, by its own name: superpowers:test-driven-development is test-driven-development.
+    No mark: the skill is loaded, not running."""
+    return f"{dim('skill')} {c(CYAN, clip(skill.rsplit(':', 1)[-1], 30))}" if skill else None
 
 
 def failure_text(failed: Optional[dict]) -> Optional[str]:
