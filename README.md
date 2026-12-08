@@ -235,6 +235,9 @@ So the longer a session, the more each prompt costs: start a new session or `/cl
 cache goes cold (`cache cold, next prompt +450k tok`), and the next prompt writes the whole conversation to the cache
 again.
 
+The whole story, with what the prompt cache saves and what I do differently since:
+[Where the money goes in a Claude Code prompt](https://medium.com/@linnyk.oleh/where-the-money-goes-in-a-claude-code-prompt-70128b50eb1b) on Medium.
+
 ### Colours, cost and commits
 
 Numbers are as dim as their labels, but for the session's time and cost on the first line and the titles of the
