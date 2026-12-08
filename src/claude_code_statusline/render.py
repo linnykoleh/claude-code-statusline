@@ -354,6 +354,11 @@ def pr_text(pr: Optional[dict]) -> Optional[str]:
     return text
 
 
+def rule(width: int) -> str:
+    """A line across the status line, as dim as the labels."""
+    return dim("─" * width)
+
+
 def usage_line(s: dict) -> str:
     def period(label: str, p: dict) -> str:
         return f"{label} {fmt_tokens(p['tokens'])} tok · {fmt_usd(p['cost'])}"

@@ -91,6 +91,8 @@ and `~/.cache/claude-code-statusline`. The environment variables change likewise
 | week | your commits since Monday, in how many repos, and the cost since Monday |
 | burn | cost per hour in the current 5-hour usage window and where it will end up when the window closes |
 
+A dim line parts the session's own lines from the usage, week and burn lines, which count all your sessions.
+
 Colours: numbers are as dim as their labels, but for the session's time and cost on the first line, which are in your
 terminal's own colour. Colour marks what to look at: running tools and agents yellow, lines added green and removed
 red, a failed call's `✗` red, a cache about to go cold or cold yellow, and the context and usage limit bars and their

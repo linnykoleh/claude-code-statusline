@@ -162,6 +162,7 @@ def render_statusline(raw: str) -> int:
         add(render.work_line(cost.get("total_lines_added") or 0, cost.get("total_lines_removed") or 0, commits,
                              state["tokens"] if state else None, len(state["files"]) if state else 0,
                              data.get("pr")))
+    session_lines = len(lines)
     if summary:
         if show["usage"]:
             add(render.usage_line(summary))
@@ -169,6 +170,9 @@ def render_statusline(raw: str) -> int:
             add(render.week_line(summary))
         if show["burn"]:
             add(render.burn_line(summary))
+    if 0 < session_lines < len(lines):  # a line between this session's numbers and those of all sessions
+        rows = "\n".join(lines).split("\n")
+        lines.insert(session_lines, render.rule(min(max(map(render.visible_len, rows)), line_width() or 1000)))
 
     print("\n".join(lines))
     return 0

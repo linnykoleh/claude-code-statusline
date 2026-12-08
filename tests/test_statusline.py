@@ -756,6 +756,34 @@ def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch,
     assert shown[1] == "✓ #3 40s · $0.20 │ idle 20s · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 (1✗) │ ✓ Edit ×1"
 
 
+def test_a_dim_line_parts_the_sessions_numbers_from_those_of_all_sessions(claude_home, monkeypatch, capsys):
+    monkeypatch.delenv("COLUMNS", raising=False)
+    (claude_home / "cache").mkdir()
+    (claude_home / "cache" / "summary.json").write_text(json.dumps({
+        "generated": time.time(), "today": {"tokens": 1e6, "cost": 2.0}, "avg_day_cost": None,
+        "last_30_days": {"tokens": 1e7, "cost": 20.0}, "last_6_months": {"tokens": 1e8, "cost": 200.0},
+        "week": {"cost": 58.0}, "commits_week": {"commits": 9, "repos": 3},
+        "commits_today": {"commits": 1, "repos": 1}}))
+    data = {"model": {"display_name": "Opus 5.5"}, "workspace": {"current_dir": str(claude_home)},
+            "cost": {"total_lines_added": 12, "total_lines_removed": 3}}
+    cli.render_statusline(json.dumps(data))
+    out = capsys.readouterr().out.splitlines()
+    shown = [plain(line) for line in out]
+    widest = max(len(line) for line in shown if not line.startswith("─"))
+    i = shown.index("─" * widest)
+    assert shown[i - 1] == "+12 −3 │ 1 commit today" and shown[i + 1].startswith("Today ")
+    assert style(out[i], "─" * widest) == DIMMED  # as dim as the labels
+
+    monkeypatch.setenv("COLUMNS", "40")
+    cli.render_statusline(json.dumps(data))
+    assert "─" * 36 in plain(capsys.readouterr().out).splitlines()  # no wider than the terminal
+
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"session": False, "context": False,
+                                                                   "work": False}}))
+    cli.render_statusline(json.dumps(data))
+    assert "─" not in plain(capsys.readouterr().out)  # nothing of the session to part it from
+
+
 def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):
     def slow_status(cmd, **kwargs):
         if "status" in cmd:
