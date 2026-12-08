@@ -1,17 +1,46 @@
 # claude-code-statusline
 
-A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code): the model, branch and session time,
-how full the context is and how much of your usage limits is left, what Claude is doing right now (the prompt it works
-on and what it costs, tools, subagents, todos, what went wrong), the lines it changed and your commits, and how many
-tokens and dollars you use in this project and in all of them, today, this week and over months. What every part
-means: [Reading the status line](#reading-the-status-line). A sound when Claude is done or needs you:
-[see here](#a-sound-when-claude-is-done-or-needs-you).
+**A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) that shows what every prompt costs,
+and why.** Context and the 5-hour and weekly usage limits, the tools and subagents at work, todos, lines changed,
+commits and pull requests, and the tokens and dollars of this session, this project and all your projects, today, this
+week and over months.
+
+[![Release](https://img.shields.io/github/v/release/linnykoleh/claude-code-statusline)](https://github.com/linnykoleh/claude-code-statusline/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 
 ![claude-code-statusline in a terminal: model, effort, branch and session time; context and usage limit bars; what the session does, the prompt it works on, running, failed and finished tools; a running subagent; the current todo; lines changed, commits, the pull request and tokens; the project over all its sessions; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
 
 *Made-up data. Lines with nothing to show are left out, and every line can be turned off.*
 
-Plain Python, no dependencies: it reads what Claude Code passes to the status line, the session's transcript and git.
+```bash
+curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/main/install.sh | bash
+```
+
+## Why this one
+
+- **What a prompt costs.** `◐ #12 1m 14s · $0.42`: the prompt Claude works on, for how long, and its dollars so far.
+  While Claude waits for you it shows how long the prompt cache stays warm, and how many tokens the next prompt writes
+  again once it has gone cold. [What a prompt costs](#what-a-prompt-costs) shows where the money goes.
+- **Your usage limits from the first second.** Bars for the context and the 5-hour and weekly limits, with when they
+  reset, in every session, before its first request too.
+- **This project and all of them.** Tokens, cost, sessions and commits of this project over all its sessions; tokens and
+  cost of all your projects today, over 30 days and 6 months, and the burn rate of the current 5-hour window. The
+  numbers match [ccusage](https://github.com/ryoppippi/ccusage).
+- **What Claude does now.** The running tools and subagents, the current todo, failed and refused tool calls, API
+  errors, and hooks and MCP servers that failed.
+- **Your work.** Lines changed, commits today and this week in all your repositories, and the branch's pull request
+  with its review state.
+- **One command to install.** The computer needs only `curl`: the script brings Python and the rest. Plain Python, no
+  dependencies; a run takes about 0.08 s.
+- **Stays on your machine.** It reads what Claude Code passes it, the transcripts and git. The only network request
+  downloads the public price table, once a week, and git runs without the hooks and filters a repository's own config
+  names.
+
+What every part means: [Reading the status line](#reading-the-status-line). A sound when Claude is done or needs you:
+[see here](#a-sound-when-claude-is-done-or-needs-you).
 
 ## Install
 
@@ -68,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/m
 # or, in a clone: git pull && ./install.sh
 ```
 
-The script prints the version change, for example `Upgraded claude-code-statusline 0.1.0 -> 0.2.0`.
+The script prints the version change, for example `Upgraded claude-code-statusline 0.2.0 -> 0.3.0`.
 `claude-code-statusline --version` shows the version you have. Claude Code keeps using the same command, so there is
 nothing to set up again, with one exception:
 
@@ -316,6 +345,11 @@ This puts the status line you had before back in `~/.claude/settings.json` and r
 - **Old days are missing.** Claude Code deletes transcripts older than 30 days by default. Keep a year with `"cleanupPeriodDays": 365` in `~/.claude/settings.json`.
 - **Cost shows `$?`.** No price is known for a model yet, or the price table could not be downloaded.
 - **No `*` after the branch, though there are changes.** The repository's own config has a filter (git-crypt, nbstripout, git-lfs set up with `--local`) that `git status` would run to compare files, so the status line shows the branch alone. Changes inside submodules do not count either. git older than 2.26 shows no `*` at all.
+
+## See also
+
+[Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): browse, search and resume all your
+Claude Code sessions across every project in the terminal, with what each one cost.
 
 ## Development
 
