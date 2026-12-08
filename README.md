@@ -146,7 +146,7 @@ out, so the tool counts go first.
 
 | Part | Means |
 |---|---|
-| `◐ Explore: Finding the retry code (1m 13s)` | the subagent running now: its type, what it does, for how long. `+1 running`: how many more run |
+| `◐ Explore: Finding the retry code (1m 13s)` | the subagent running now: its type, what it does, for how long. The yellow mark turns while subagents run, also when the session itself waits. `+1 running`: how many more run |
 | `4 done` | how many subagents have finished |
 | `Explore ×3, Plan ×2` | the session's subagents by type |
 | `1.7M tok · $3.43` | the tokens they used and what they cost |

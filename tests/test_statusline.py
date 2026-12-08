@@ -677,6 +677,10 @@ def test_agents_line_names_the_running_agent():
          "active": [{"type": "Explore", "description": "Finding the retry code", "start": now - 72}]}
     assert plain(render.agents_line(a, now)) == (
         "Agents: ◐ Explore: Finding the retry code (1m 12s) +1 running · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20")
+    line = render.agents_line(a, now, frame=1)
+    assert plain(line).startswith("Agents: ◓ Explore:") and style(line, "◓") == {("33",)}  # it turns, in yellow
+    a.update(active=[])
+    assert plain(render.agents_line(a, now, frame=2)).startswith("Agents: ◑ 2 running · 4 done")
     a.update(running=0, active=[])
     assert plain(render.agents_line(a, now)) == "Agents: 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20"
 

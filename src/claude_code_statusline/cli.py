@@ -152,10 +152,13 @@ def render_statusline(raw: str) -> int:
     if show["context"]:
         limits = known_limits(data.get("rate_limits"), now)
         add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
+    agents = cached_agents(transcript) if show["agents"] and transcript else None
+    # the working mark turns while Claude works, and the subagents' while one runs, also when the session waits
+    turning = activity == "working" or bool(agents and agents.get("running"))
+    frame = next_frame(transcript.stem, now) if transcript and turning else 0
     if show["tools"] and state:
         happened = state["now"]
         spent = prompt_cost(transcript.stem, turn["start"] if turn else None, cost.get("total_cost_usd"))
-        frame = next_frame(transcript.stem, now) if activity == "working" else 0
         before = [render.turn_text(turn, spent, now, activity, frame),
                   render.needs_you_text(activity),
                   render.waiting_text(turn, data.get("prompt_cache"), now) if activity == "waiting" else None,
@@ -163,10 +166,8 @@ def render_statusline(raw: str) -> int:
         after = [render.failure_text(happened["failed"]), render.denied_text(happened["denied"]),
                  render.alarms_text(happened)]
         add(render.tools_line(state["running"], state["counts"], now, state["errors"], before, after, line_width()))
-    if show["agents"] and transcript:
-        a = cached_agents(transcript)
-        if a:
-            add(render.agents_line(a, now))
+    if agents:
+        add(render.agents_line(agents, now, frame))
     if show["todos"] and state:
         add(render.todos_line(state["todos"]))
     if show["work"]:

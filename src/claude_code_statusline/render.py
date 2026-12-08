@@ -304,19 +304,22 @@ def tool_name(name: str) -> str:
     return printable(name.rsplit("__", 1)[-1] if name.startswith("mcp__") else name)
 
 
-def agents_line(a: dict, now: Optional[float] = None) -> str:
+def agents_line(a: dict, now: Optional[float] = None, frame: int = 0) -> str:
+    """The subagents: the one running longest, marked yellow and turning as the session's working mark does, how many
+    more run and are done, their types, and what they spent."""
     now = time.time() if now is None else now
     head: List[str] = []
     active = a.get("active") or []
+    mark = c(YELLOW, SPINNER[frame % len(SPINNER)])
     if active:
         first = active[0]
         what = f"{dim(':')} {clip(first['description'], 40)}" if first.get("description") else ""
         since = dim(f" ({fmt_duration(now - first['start'], seconds=True)})") if first.get("start") else ""
-        head.append(f"{c(YELLOW, '◐')} {c(BLUE, printable(first.get('type') or 'agent'))}{what}{since}")
+        head.append(f"{mark} {c(BLUE, printable(first.get('type') or 'agent'))}{what}{since}")
         if a["running"] > 1:
             head.append(c(YELLOW, f"+{a['running'] - 1} running"))
     elif a["running"]:
-        head.append(c(YELLOW, f"{a['running']} running"))
+        head.append(f"{mark} " + c(YELLOW, f"{a['running']} running"))
     done = dim(f"{a['done']} done")
     status = f"{' '.join(head)} {dim('·')} {done}" if head else done
     types = dim(", ").join(f"{c(BLUE, printable(name))} {dim(f'×{n}')}" for name, n in a["types"])
