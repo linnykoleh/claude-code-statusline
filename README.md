@@ -82,7 +82,7 @@ and `~/.cache/claude-code-statusline`. The environment variables change likewise
 | Line | Shows |
 |---|---|
 | session | the model · the project and its git branch, `*` when there are changes not yet committed (the issue key in the branch, `PAY-512`, is a link if `issue_url` is set) · the session's name from `/rename` · how long the session has run · its cost so far · how fast its last response was written, for two minutes after it |
-| context | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %, when Claude Code is about to compact · your 5-hour and weekly usage limits and when they reset (Pro and Max plans; Claude Code sends them) |
+| context | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %, when Claude Code is about to compact · your 5-hour and weekly usage limits and when they reset (Pro and Max plans; Claude Code sends them), shown from the start of a session |
 | tools | the tools running now and what they work on (`◐ Edit: refund.py`), then the four the session used most (`✓ Read ×6`) |
 | agents | the session's subagents: the one running now, what it does and for how long, how many are done, their types, tokens and cost. Shown once the session has used one |
 | todos | the todo Claude is working on and how many of the list are done |
@@ -126,6 +126,7 @@ Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOM
 ## How it works
 
 - Claude Code runs `claude-code-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
+- Claude Code learns the usage limits from the API's answers, so a new session has none before its first request. The limits are your account's, the same in every session: the cache keeps the newest numbers any session has seen, and every session shows those, from its first second. A window that has reset since shows 0 %. Before Claude Code sends the first request, the context shows 0 % too.
 - The session's tools, todos, name, tokens and output speed come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
 - The branch and the `*` come from a `git status` that takes no locks, so it does not get in the way of your own git commands. Programs that a repository's own config names are not run: no fsmonitor hook, filter or gpg, and with git 2.45 or later no fetch either. A `.git` that came with a download cannot get them run by the status line looking at the folder.
 - Usage over days and months comes from all transcripts (sessions and their subagents). They are read in the background at most every 5 minutes, and only files that changed are read again. The agents line refreshes every 5 seconds. Rendering reads the cached numbers, so it stays fast.

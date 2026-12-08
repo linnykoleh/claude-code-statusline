@@ -330,6 +330,47 @@ def test_context_line_colours_by_how_full_it_is():
     assert render.context_line(None, None, None, now) is None
 
 
+def test_context_shows_from_the_start_of_a_session():
+    # What Claude Code sends before the first request of a session: the window's size, but no usage yet
+    start = {"total_input_tokens": 0, "total_output_tokens": 0, "context_window_size": 200_000,
+             "current_usage": None, "used_percentage": None, "remaining_percentage": None}
+    assert cli.context_percent(start) == 0
+    assert plain(render.context_line(cli.context_percent(start), None, None, 0)) == "Context ░░░░░░░░░░░░░░ 0%"
+    usage = {"input_tokens": 10, "cache_creation_input_tokens": 990, "cache_read_input_tokens": 9000}
+    assert cli.context_percent({**start, "current_usage": usage}) == 5
+    assert cli.context_percent({"used_percentage": 61, "context_window_size": 200_000}) == 61
+    assert cli.context_percent({}) is None  # a Claude Code that does not send the window at all
+
+
+def test_limits_show_from_the_start_of_a_session(tmp_path, monkeypatch):
+    # Claude Code learns the limits from an answer of the API: a new session sends none until its first request
+    monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")
+    (tmp_path / "cache").mkdir()
+    now = 1_000_000.0
+    seen = {"five_hour": {"used_percentage": 28, "resets_at": now + 9930},
+            "seven_day": {"used_percentage": 38, "resets_at": now + 273_630}}
+    assert cli.known_limits(seen, now) == seen
+    assert cli.known_limits({}, now) == seen  # a new session shows what the others saw last
+    assert cli.known_limits(None, now) == seen
+    idle = {"five_hour": {"used_percentage": 20, "resets_at": now + 9930}, "seven_day": seen["seven_day"]}
+    assert cli.known_limits(idle, now) == seen  # an idle session's older numbers do not win over newer ones
+    assert cli.known_limits({}, now) == seen
+    renewed = {"five_hour": {"used_percentage": 3, "resets_at": now + 18_000}}
+    assert cli.known_limits(renewed, now)["five_hour"] == renewed["five_hour"]  # a new window replaces the old one
+    later = now + 300_000  # both windows have ended since: nothing is used in the new ones yet
+    assert cli.known_limits({}, later) == {"five_hour": {"used_percentage": 0}, "seven_day": {"used_percentage": 0}}
+    assert plain(render.context_line(None, *cli.known_limits({}, later).values(), later)) == (
+        "5h ░░░░░░░░░░░░░░ 0% │ Week ░░░░░░░░░░░░░░ 0%")
+
+
+def test_limits_are_not_kept_without_a_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")  # uninstalled: only a refresh creates the cache
+    seen = {"five_hour": {"used_percentage": 28, "resets_at": 2_000_000}}
+    assert cli.known_limits(seen, 1_000_000) == seen
+    assert cli.known_limits({}, 1_000_000) == {}
+    assert not (tmp_path / "cache").exists()
+
+
 def test_bars_fill_whole_cells_and_light_up_at_any_use():
     bars = [plain(render.bar(f, render.BLUE)) for f in (0, 0.001, 0.05, 0.28, 1, 1.5, -0.2)]
     assert bars == ["░" * 14, "█" + "░" * 13, "█" + "░" * 13, "█" * 4 + "░" * 10, "█" * 14, "█" * 14, "░" * 14]

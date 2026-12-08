@@ -52,6 +52,7 @@ SESSION_SYNC_LIMIT = 1 << 20  # bytes of new transcript read while rendering; mo
 GIT_TIMEOUT = 1         # seconds for git status; a slow one still leaves the branch shown
 KEEP_DAYS = 30          # days the cache keeps the state of a session nobody looks at
 NESTED_ENV = "CLAUDE_CODE_STATUSLINE_NESTED"  # set for the status line you had before: ours in it prints nothing
+LIMITS = ("five_hour", "seven_day")  # Claude's usage limits the context line shows
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -130,7 +131,7 @@ def render_statusline(raw: str) -> int:
                                 state["title"] if state else "", duration / 1000 if duration is not None else None,
                                 cost.get("total_cost_usd"), speed, cfg.get("issue_url", "")))
     if show["context"]:
-        limits = data.get("rate_limits") or {}
+        limits = known_limits(data.get("rate_limits"), now)
         add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
     if show["tools"] and state:
         add(render.tools_line(state["running"], state["counts"], now))
@@ -157,14 +158,44 @@ def render_statusline(raw: str) -> int:
 
 
 def context_percent(window: dict) -> Optional[float]:
-    """How full the context window is: Claude Code's own number, else from the tokens of the last request."""
+    """How full the context window is: Claude Code's own number, else from the tokens of the last request. Before the
+    first request Claude Code sends the window's size and no usage: that is 0 %, not a line left out."""
     if window.get("used_percentage") is not None:
         return float(window["used_percentage"])
     usage, size = window.get("current_usage") or {}, window.get("context_window_size")
-    if usage and size:
-        used = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-        return 100.0 * used / size
-    return None
+    if not size:
+        return None
+    used = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    return 100.0 * used / size
+
+
+def known_limits(given: Optional[dict], now: float) -> dict:
+    """Claude's 5-hour and weekly limits. Claude Code learns them from the API's answers: a new session has none before
+    its first request, and an idle one keeps the numbers of its last. The limits are the account's, the same in every
+    session, so the cache keeps the newest any session has seen, and each session shows those."""
+    path = CACHE_DIR / "limits" / "rate_limits.json"
+    given = given if isinstance(given, dict) else {}
+    saved = read_json(path) or {}
+    best = {}
+    for name in LIMITS:
+        limit = newest(given.get(name), saved.get(name))
+        if limit:
+            best[name] = limit
+    if best != {name: saved[name] for name in LIMITS if name in saved}:
+        write_json(path, best)
+    return {name: {"used_percentage": 0} if ended(limit, now) else limit for name, limit in best.items()}
+
+
+def newest(*limits) -> Optional[dict]:
+    """The latest numbers of one limit: those of the later window, else the higher, as use within a window only grows."""
+    valid = [x for x in limits if isinstance(x, dict) and isinstance(x.get("used_percentage"), (int, float))
+             and isinstance(x.get("resets_at") or 0, (int, float))]
+    return max(valid, key=lambda x: (x.get("resets_at") or 0, x["used_percentage"])) if valid else None
+
+
+def ended(limit: dict, now: float) -> bool:
+    """The limit's window has reset since: nothing is used in the new one until a request."""
+    return limit.get("resets_at") is not None and limit["resets_at"] <= now
 
 
 def run_base(command: str, raw: str) -> str:
