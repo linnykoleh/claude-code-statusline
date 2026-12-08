@@ -49,6 +49,7 @@ LIVE_DIR = CLAUDE_DIR / "sessions"  # what each running Claude Code is doing, in
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "claude-code-statusline"
 
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
+BURN_RETRY = 60         # seconds; how soon the summary is counted again while it has no burn rate for the 5h window
 AGENTS_MAX_AGE = 5      # seconds; agents line
 # seconds; install has Claude Code also run the status line this often, not only on its messages: the least it allows,
 # so that the working mark turns. A run takes about 0.08 s
@@ -119,8 +120,10 @@ def render_statusline(raw: str) -> int:
         add(run_base(base, raw))
 
     adopt_old_folder(CACHE_DIR)
+    # before the refresh starts, which takes the 5-hour window from the cache; also with the bars off: the burn line
+    limits = known_limits(data.get("rate_limits"), now)
     summary = read_summary(CACHE_DIR / "summary.json")
-    if summary is None or now - summary.get("generated", 0) > SUMMARY_MAX_AGE:
+    if summary is None or now - summary.get("generated", 0) > summary_max_age(summary, limits):
         spawn("refresh")
 
     workspace = data.get("workspace") or {}
@@ -149,7 +152,6 @@ def render_statusline(raw: str) -> int:
                                 turn_effort=state["now"]["effort"] if busy else "",
                                 fast=data.get("fast_mode") is True,
                                 thinking=(data.get("thinking") or {}).get("enabled") is not False))
-    limits = known_limits(data.get("rate_limits"), now)  # also with the bars off: the burn line takes its window
     if show["context"]:
         add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
     agents = cached_agents(transcript) if show["agents"] and transcript else None
@@ -255,6 +257,14 @@ def line_width() -> Optional[int]:
     except ValueError:
         return None
     return columns - 4 if columns > 20 else None
+
+
+def summary_max_age(summary: dict, limits: dict) -> int:
+    """How old summary.json may get. While the 5-hour limit's window runs and the summary has no burn rate for it,
+    counted in the window before or too early in this one, a minute, so the burn line is not gone for 5 minutes."""
+    window_ends = (limits.get("five_hour") or {}).get("resets_at")
+    burn = summary.get("burn") or {}
+    return BURN_RETRY if window_ends and burn.get("ends") != window_ends else SUMMARY_MAX_AGE
 
 
 def known_limits(given: Optional[dict], now: float) -> dict:

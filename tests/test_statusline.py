@@ -1470,6 +1470,34 @@ def test_the_burn_line_gets_the_window_of_the_five_hour_limit(claude_home, monke
     assert asked[0]["limit_resets"] == 1_796_730_600  # the refresh in the background has no stdin: the cache tells it
 
 
+def test_the_burn_line_comes_back_soon_after_the_five_hour_window_renews(claude_home, monkeypatch):
+    (claude_home / "cache").mkdir()
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"work": False, "usage": False, "week": False}}))
+    now = 1_796_738_640  # four minutes into the window that began at 16:00
+    window = {"five_hour": {"used_percentage": 2, "resets_at": 1_796_756_400}}
+    seen = []
+    monkeypatch.setattr(cli.time, "time", lambda: now)
+    monkeypatch.setattr(cli, "spawn", lambda *args: seen.append(json.loads(
+        (claude_home / "cache" / "limits" / "rate_limits.json").read_text())["five_hour"]["resets_at"]))
+
+    def refreshed(age, burn_ends, limits=window):
+        summary = {"generated": now - age, "burn": burn_ends and {"per_hour": 6, "projected": 27, "ends": burn_ends}}
+        (claude_home / "cache" / "summary.json").write_text(json.dumps(summary))
+        seen.clear()
+        cli.render_statusline(json.dumps({"rate_limits": limits}))
+        return bool(seen)
+
+    assert refreshed(90, burn_ends=1_796_738_400)  # counted in the window before: refreshed long before 5 minutes
+    assert seen == [1_796_756_400]  # and the refresh finds the new window in the cache
+    assert refreshed(90, burn_ends=None)  # the window too young for a rate: tried again a minute later
+    assert not refreshed(30, burn_ends=None)  # not more often
+    assert not refreshed(90, burn_ends=1_796_756_400)  # this window's burn: 5 minutes, as before
+    assert refreshed(301, burn_ends=1_796_756_400)
+    ended = {"five_hour": {"used_percentage": 40, "resets_at": now - 60}}
+    (claude_home / "cache" / "limits" / "rate_limits.json").write_text(json.dumps(ended))
+    assert not refreshed(90, burn_ends=None, limits={})  # the window over, no new one yet: no rate to wait for
+
+
 def test_install_is_done_even_when_counting_the_usage_fails(claude_home, monkeypatch, capsys):
     def summarize_without_disk(*args, **kwargs):
         raise OSError(28, "No space left on device")
