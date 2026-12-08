@@ -170,7 +170,12 @@ def session(folder: Path, repo: Path, now: float) -> Path:
     usage = {"input_tokens": 80, "output_tokens": 1400, "cache_creation_input_tokens": 1300,
              "cache_creation": {"ephemeral_1h_input_tokens": 1300}, "cache_read_input_tokens": 10_000}
     start = now - (2 * 3600 + 14 * 60)
-    records = [{"type": "custom-title", "customTitle": "Refund retries", "sessionId": SID}]
+    records = [{"type": "custom-title", "customTitle": "Refund retries", "sessionId": SID},
+               # the first prompt, which Claude worked on for 1h 48m
+               {"type": "user", "sessionId": SID, "timestamp": iso(start), "origin": {"kind": "human"},
+                "message": {"role": "user", "content": "Find why refunds are paid twice"}},
+               {"type": "system", "subtype": "turn_duration", "durationMs": 6_480_000, "sessionId": SID,
+                "timestamp": iso(start + 6480)}]
     records += [response(i, start + i * 52, SID, repo, usage) for i in range(150)]
 
     def use(tool_id, name, ago, **inp):

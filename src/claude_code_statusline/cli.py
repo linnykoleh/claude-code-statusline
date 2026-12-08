@@ -8,6 +8,10 @@ Claude Code runs `claude-code-statusline` and passes the session as JSON on stdi
   Agents: ◐ Explore: Finding the retry code (1m 12s) · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
   ▸ Add the retry limit (2/5)
   +97 −37 in 4 files │ 3 commits today │ PR #12 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
+
+  Project payments-api ────────────────────────────────────────────────────────────────────────
+  987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun
+  All projects ────────────────────────────────────────────────────────────────────────────────
   Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k
   This week: 9 commits · 3 repos · $58
   Burn $6/h → ~$27 by 17:00
@@ -126,13 +130,13 @@ def render_statusline(raw: str) -> int:
     transcript = Path(data["transcript_path"]) if data.get("transcript_path") else None
     state = session_info(transcript) if transcript and any(show[k] for k in ("session", "tools", "todos", "work")) else None
 
+    project = os.path.basename((workspace.get("project_dir") or cwd).rstrip("/"))
     turn = state["turn"] if state else None
     activity = ({"busy": "working", "waiting": "needs you", "idle": "waiting"}.get(live_status(data.get("session_id")))
                 or ("working" if turn and turn["busy"] else "waiting" if turn else ""))
     busy = activity in ("working", "needs you")
     if show["session"]:
         branch, dirty = git_status(cwd)
-        project = os.path.basename((workspace.get("project_dir") or cwd).rstrip("/"))
         duration = cost.get("total_duration_ms")
         speed = session.speed(state, now) if state else None
         name = data.get("session_name")  # the name you gave it, else the one Claude made up
@@ -170,17 +174,19 @@ def render_statusline(raw: str) -> int:
         add(render.work_line(cost.get("total_lines_added") or 0, cost.get("total_lines_removed") or 0, commits,
                              state["tokens"] if state else None, len(state["files"]) if state else 0,
                              data.get("pr")))
-    session_lines = len(lines)
-    if summary:
-        if show["usage"]:
-            add(render.usage_line(summary))
-        if show["week"]:
-            add(render.week_line(summary))
-        if show["burn"]:
-            add(render.burn_line(summary))
-    if 0 < session_lines < len(lines):  # a line between this session's numbers and those of all sessions
-        rows = "\n".join(lines).split("\n")
-        lines.insert(session_lines, render.rule(min(max(map(render.visible_len, rows)), line_width() or 1000)))
+    # under the session's own lines, the project's and then those of all projects, each under a line that names it
+    mine = (summary.get("projects") or {}).get(transcript.parent.name) if summary and transcript else None
+    sections = [(f"Project {project}", [render.project_line(mine)] if show["project"] and mine else []),
+                ("All projects", [line for name, draw in (("usage", render.usage_line), ("week", render.week_line),
+                                                          ("burn", render.burn_line))
+                                  if summary and show[name] for line in [draw(summary)] if line])]
+    rows = "\n".join(lines + [line for _, part in sections for line in part]).split("\n")
+    width = min(max(map(render.visible_len, rows)), line_width() or 1000)
+    gap = bool(lines)  # a blank row between the session's lines and the numbers of many sessions
+    for title, part in sections:
+        if part:
+            lines += [render.GAP] * gap + [render.rule(width, title)] + part
+            gap = False
 
     print("\n".join(lines))
     return 0

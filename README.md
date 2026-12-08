@@ -1,11 +1,12 @@
 # claude-code-statusline
 
 A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code): the model, branch and session time,
-how full the context is and how much of your usage limits is left, what Claude is doing right now (tools, subagents,
-todos), the lines it changed and your commits, and how many tokens and dollars you use today, this week and over
-months.
+how full the context is and how much of your usage limits is left, what Claude is doing right now (the prompt it works
+on and what it costs, tools, subagents, todos, what went wrong), the lines it changed and your commits, and how many
+tokens and dollars you use in this project and in all of them, today, this week and over months. What every part
+means: [Reading the status line](#reading-the-status-line).
 
-![claude-code-statusline in a terminal: model, branch and session time; context and usage limit bars; running and finished tools; a running subagent; the current todo; lines changed, commits and tokens; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
+![claude-code-statusline in a terminal: model, effort, branch and session time; context and usage limit bars; what the session does, the prompt it works on, running, failed and finished tools; a running subagent; the current todo; lines changed, commits, the pull request and tokens; the project over all its sessions; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
 
 *Made-up data. Lines with nothing to show are left out, and every line can be turned off.*
 
@@ -77,25 +78,139 @@ command that is gone. Your settings and cache move to the new name by themselves
 and `~/.cache/claude-code-statusline`. The environment variables change likewise: `CC_STATUSLINE_CONFIG` is now
 `CLAUDE_CODE_STATUSLINE_CONFIG` and `CC_STATUSLINE_OFFLINE` is `CLAUDE_CODE_STATUSLINE_OFFLINE`.
 
-## The lines
+## Reading the status line
 
-| Line | Shows |
+The picture above, line by line. In it, Claude works on the twelfth prompt of a session in `payments-api`:
+
+```
+[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
+Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
+◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ◐ Bash: pytest tests/test_refund.py -q │ ✗ Bash: npm test │ ✓ Read ×6
+Agents: ◐ Explore: Finding the retry code (1m 13s) · 4 done │ Explore ×3, Plan ×2 │ 1.7M tok · $3.43
+▸ Add the retry limit (2/5)
++97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
+
+Project payments-api ──────────────────────────────────────────────────────────────────────
+987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun
+All projects ──────────────────────────────────────────────────────────────────────────────
+Today 21M tok · $36 (1.5× avg)  │  Last 30 days 516M tok · $723  │  Last 6 months 3B tok · $4.2k
+This week: 9 commits · 3 repos · $59
+Burn $11/h → ~$59 by 13:00
+```
+
+It has three parts. The first six lines are about **this session**. Under a blank row, `Project payments-api` sums up
+**all sessions in this project**, and `All projects` sums up **all your sessions in every project**. An item shows only
+when it has something to say, and `lines` in the [settings](#settings) turns whole lines off: each heading below gives
+the name of the line in brackets.
+
+### This session
+
+**The session** (`session`): `[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s`
+
+| Part | Means |
 |---|---|
-| session | the model and its effort (`[Opus 5.5 xhigh]`; `max·turn` when a skill or ultrathink raised it for the prompt, `fast` in fast mode, `no think` with thinking off) · the project and its git branch, `*` when there are changes not yet committed (the issue key in the branch, `PAY-512`, is a link if `issue_url` is set) · the session's name, from `/rename` or the one Claude made up · how long the session has run · its cost so far · how fast its last response was written, for two minutes after it |
-| context | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %. Since Claude Code 2.1.336 the percentage is of the room before it compacts the conversation, or of the whole window when auto-compact is off · your 5-hour and weekly usage limits and when they reset (Pro and Max plans; Claude Code sends them), shown from the start of a session |
-| tools | what the session does, marked as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): green and turning while Claude works, pink while it needs you (a permission prompt, a question), blue while it waits for your next prompt; Claude Code itself says which. Next to the mark, the prompt: its number, for how long and what it has cost (`◐ #12 1m 12s · $0.42`, `◉ #12 2m 5s · $0.42 │ needs you`), and when it is done, how long Claude has waited for you and how long the prompt cache stays warm (`○ #12 52s · $0.31 │ idle 3m · cache 2m`; `cache cold, next prompt +450k tok` once it has gone cold) · the skill at work (`◐ skill tdd`) · the tools running now and what they work on (`◐ Edit: refund.py`) · what went wrong in the prompt: the last tool call that failed (`✗ Bash: npm test`), calls refused by the auto mode, by you or by a rule (`⊘ 1 auto-blocked`), API errors, failing hooks and MCP servers that dropped (`⚠ API 429 ×2 · hook ✗ Stop`) · the four tools the session used most, with their failed calls (`✓ Bash ×12 (2✗)`). What does not fit the terminal is left out, from the end |
-| agents | the session's subagents: the one running now, what it does and for how long, how many are done, their types, tokens and cost. Shown once the session has used one |
-| todos | the todo Claude is working on and how many of the list are done |
-| work | lines Claude added and removed in this session, and in how many files · your commits today · the branch's pull request or merge request and its review state, a link (`PR #12 approved`) · the session's tokens: input, output and prompt cache |
-| usage | tokens and cost today, compared with your average day over the last 30 days, then the last 30 days and the last 6 months |
-| week | your commits since Monday, in how many repos, and the cost since Monday |
-| burn | cost per hour in the current 5-hour usage window and where it will end up when the window closes |
+| `[Opus 5.5 xhigh]` | the model and its effort level. `max·turn`, in yellow: a skill or ultrathink raised the effort for this prompt. `fast`: fast mode is on. `no think`: thinking is off |
+| `payments-api` | the project: the folder the session runs in |
+| `git:(PAY-512-refund-retries*)` | the git branch. `*`: there are changes not committed yet. The issue key, `PAY-512`, is a link to your tracker when `issue_url` is set |
+| `Refund retries` | the session's name: the one you gave it with `/rename`, else the one Claude made up |
+| `⏱ 2h 14m` | how long the session has been open |
+| `$12.40` | what the whole session has cost so far, at API list prices (see [Colours, cost and commits](#colours-cost-and-commits)) |
+| `out 42 tok/s` | how fast Claude wrote its last answer, in tokens per second; shown for two minutes after it |
 
-A dim line parts the session's own lines from the usage, week and burn lines, which count all your sessions.
+**Context and usage limits** (`context`): `Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week …`
 
-Colours: numbers are as dim as their labels, but for the session's time and cost on the first line, which are in your
-terminal's own colour. Colour marks what to look at: running tools and agents yellow, lines added green and removed
-red, a failed call's `✗` red, a cache about to go cold or cold yellow, what the session does green, pink or blue, and the context and usage limit bars and their
+| Part | Means |
+|---|---|
+| `Context █████████░░░░░ 61%` | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %. Since Claude Code 2.1.336 the share is of the room before Claude Code compacts the conversation, or of the whole window when auto-compact is off. 0 % until the first request |
+| `5h ████░░░░░░░░░░ 28% (resets in 2h 45m)` | how much of your 5-hour usage limit is used, and when the window resets. Blue, yellow from 70 %, red from 90 %. Pro and Max plans only |
+| `Week █████░░░░░░░░░ 38% (resets in 3d 4h)` | the same for the weekly limit |
+
+**What Claude does now** (`tools`): `◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ✗ Bash: npm test │ ✓ Read ×6`
+
+| Part | Means |
+|---|---|
+| `◐ #12 1m 14s · $0.42` | the session's state and the prompt it is about. The mark, as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): **◐ green, turning**: Claude is working. **◉ pink**, with `needs you`: Claude waits for your answer (a permission prompt, a question). **○ blue**: Claude is done and waits for your next prompt. `#12`: your twelfth prompt in this session. `1m 14s`: how long Claude has worked on it so far, and once it is done, how long it took. `$0.42`: what this prompt has cost (see [What a prompt costs](#what-a-prompt-costs)) |
+| `idle 3m · cache 2m` | while Claude waits for you: since when, and how long the prompt cache stays warm. `cache cold, next prompt +450k tok`: the cache has expired, so your next prompt writes the whole conversation to it again, which costs more |
+| `◐ skill tdd` | the skill at work in this prompt |
+| `◐ Edit: refund.py` | the tools running now (at most two) and what they work on: a file, a command, a pattern |
+| `✗ Bash: npm test` | the last tool call that failed in this prompt |
+| `⊘ 1 auto-blocked` | tool calls refused in this prompt: `auto-blocked` by the auto mode's classifier, `rejected` by you, `blocked by rule` by a permission rule |
+| `⚠ API 429 ×2 · hook ✗ Stop · MCP ✗ jira` | other trouble in this prompt: API errors (429 is a rate limit), hooks that failed, MCP servers that dropped |
+| `✓ Read ×6`, `✓ Bash ×12 (2✗)` | the four tools the session used most, how many times, and how many of those calls failed |
+
+`✗`, `⊘` and `⚠` stay until your next prompt. When the line is wider than the terminal, the parts at its end are left
+out, so the tool counts go first.
+
+**Subagents** (`agents`): `Agents: ◐ Explore: Finding the retry code (1m 13s) · 4 done │ Explore ×3, Plan ×2 │ 1.7M tok · $3.43`
+
+| Part | Means |
+|---|---|
+| `◐ Explore: Finding the retry code (1m 13s)` | the subagent running now: its type, what it does, for how long. `+1 running`: how many more run |
+| `4 done` | how many subagents have finished |
+| `Explore ×3, Plan ×2` | the session's subagents by type |
+| `1.7M tok · $3.43` | the tokens they used and what they cost |
+
+**Todos** (`todos`): `▸ Add the retry limit (2/5)`: the todo Claude is working on, and how many of the list are done.
+`✓ All done` when the list is finished.
+
+**Work** (`work`): `+97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)`
+
+| Part | Means |
+|---|---|
+| `+97 −37 in 2 files` | the lines Claude added and removed in this session, and in how many files |
+| `3 commits today` | your commits today, in every repository you worked in, not only in this session |
+| `PR #128 approved` | the branch's pull request (`MR !56` for a GitLab merge request) and its review state: approved green, changes requested red, pending and draft dim. A link to it |
+| `Tokens 1.9M (in 12k · out 210k · cache 1.7M)` | the tokens this session used: input, output, and the prompt cache (written and read) |
+
+### This project
+
+**Project** (`project`): `Project payments-api ───` and under it
+`987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun`
+
+| Part | Means |
+|---|---|
+| `987M tok · $1.3k` | the tokens and cost of all sessions in this project, their subagents included |
+| `61 sessions` | how many Claude Code sessions ran in this project |
+| `1h 48m with Claude` | how long Claude worked on your prompts here, added up over the sessions; sessions that ran at the same time add up too |
+| `5 commits` | your commits in the project's repository since that day |
+| `since 11 Jun` | the day the oldest transcript of the project is from. Claude Code deletes older transcripts (see [Troubleshooting](#troubleshooting)) |
+
+Shown for the projects you worked in during the last 30 days. It is counted in the background, at most every 5 minutes.
+
+### All your projects
+
+**All projects** (`usage`, `week`, `burn`): `All projects ───` and the lines under it count all your sessions in every
+project.
+
+| Part | Means |
+|---|---|
+| `Today 21M tok · $36 (1.5× avg)` | the tokens and cost of all sessions today, and how today compares with your average day over the last 30 days |
+| `Last 30 days 516M tok · $723`, `Last 6 months 3B tok · $4.2k` | the same over the last 30 days and the last 6 months |
+| `This week: 9 commits · 3 repos · $59` | your commits since Monday, in how many repositories, and the cost since Monday |
+| `Burn $11/h → ~$59 by 13:00` | the cost per hour in the current 5-hour usage window, and where it will end up when the window closes at 13:00 |
+
+### What a prompt costs
+
+The dollars next to a prompt (`○ #19 1m 38s · $1.28`) are what that prompt cost: the session's cost now, less its cost
+before you sent the prompt. Most of it is rarely Claude's answer itself. Each time Claude takes a step with a tool, it
+calls the API again and sends the whole conversation with it. One real prompt of 1 minute 38 seconds:
+
+| What | Tokens | Cost |
+|---|---|---|
+| Reading the conversation from the prompt cache: 11 calls of about 432k tokens each | 4,752,012 | $0.95 |
+| Claude's own answer (output) | 6,996 | $0.14 |
+| Writing to the prompt cache | 12,548 | $0.10 |
+
+So the longer a session, the more each prompt costs: start a new session or `/clear` for a new task. After a pause the
+cache goes cold (`cache cold, next prompt +450k tok`), and the next prompt writes the whole conversation to the cache
+again.
+
+### Colours, cost and commits
+
+Numbers are as dim as their labels, but for the session's time and cost on the first line and the titles of the
+project and all projects, which are in your terminal's own colour. Colour marks what to look at: the model and its
+effort cyan, what the session does green, pink or blue, running tools and agents yellow, lines added green and removed
+red, a failed call's `✗` red, a cache about to go cold or cold yellow, and the context and usage limit bars and their
 percentages by how full they are.
 
 **Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily` and `ccusage blocks --active`.
@@ -111,7 +226,7 @@ Optional, in `~/.config/claude-code-statusline/config.json`:
   "issue_url": "https://tracker.example.com/browse/{key}",
   "repo_dirs": ["~/code", "~/work"],
   "lines": { "session": true, "context": true, "tools": true, "agents": true, "todos": true,
-             "work": true, "usage": true, "week": true, "burn": false }
+             "work": true, "project": true, "usage": true, "week": true, "burn": false }
 }
 ```
 

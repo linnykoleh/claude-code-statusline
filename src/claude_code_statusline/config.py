@@ -4,7 +4,7 @@
   "issue_url": "https://your-tracker/browse/{key}",   # makes the issue key in the branch name a link
   "repo_dirs": ["~/code"],   # also count commits in every repo under these folders
   "lines": {"session": true, "context": true, "tools": true, "agents": true, "todos": true,
-            "work": true, "usage": true, "week": true, "burn": true},
+            "work": true, "project": true, "usage": true, "week": true, "burn": true},
   "base_command": "another status line command, shown above ours",
   "previous_command": "the status line you had before installing; uninstall puts it back",
   "refresh_interval_added": true   # install gave the status line a refreshInterval; uninstall takes it out again
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from claude_code_statusline import OLD_NAME
 
-LINES = ("session", "context", "tools", "agents", "todos", "work", "usage", "week", "burn")
+LINES = ("session", "context", "tools", "agents", "todos", "work", "project", "usage", "week", "burn")
 
 
 def config_path() -> Path:

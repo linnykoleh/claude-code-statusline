@@ -74,6 +74,21 @@ def test_each_response_counts_once_and_copies_from_other_sessions_do_not(tmp_pat
     assert len(data["recent"]) == 1
 
 
+def turn_took(ts, seconds):
+    return {"type": "system", "subtype": "turn_duration", "durationMs": seconds * 1000, "sessionId": SID,
+            "timestamp": iso(ts)}
+
+
+def test_the_time_claude_worked_counts_each_prompt_once(tmp_path):
+    now = time.time()
+    f = write_jsonl(tmp_path / "p" / f"{SID}.jsonl", [
+        prompt(now - 3000, n=1), turn_took(now - 2944, 56),
+        prompt(now - 2000, kind="peer"), turn_took(now - 1810, 1190),  # back to prompt 1: counted from it again
+        prompt(now - 600, n=2), turn_took(now - 580, 20),
+    ])
+    assert parse_file(f, SID, now)["worked"] == 1210
+
+
 def test_scan_includes_subagents_and_reuses_cache(tmp_path):
     projects, cache, now = tmp_path / "projects", tmp_path / "cache", time.time()
     cache.mkdir()
@@ -105,6 +120,30 @@ def test_summary_periods_and_average(tmp_path):
     assert s["last_30_days"]["cost"] == pytest.approx(3 * ONE_RESPONSE)
     assert s["last_6_months"]["cost"] == pytest.approx(4 * ONE_RESPONSE)
     assert s["avg_day_cost"] == pytest.approx(ONE_RESPONSE)
+
+
+def test_each_project_you_worked_in_lately_has_its_totals(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    projects, now = tmp_path / "projects", time.time()
+    repo = tmp_path / "payments-api"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "dev@example.com")
+    for i in range(2):
+        git(repo, "commit", "-q", "--allow-empty", "-m", f"change {i}")
+    here = projects / "-code-payments-api"
+    write_jsonl(here / f"{SID}.jsonl", [dict(assistant("m1", now - 3 * 86400), cwd=str(repo)),
+                                         prompt(now - 600, n=1), turn_took(now - 300, 300)])
+    write_jsonl(here / "s2.jsonl", [dict(assistant("m2", now - 60, session_id="s2"), cwd=str(repo))])
+    write_jsonl(here / SID / "subagents" / "agent-a1.jsonl", [assistant("m3", now - 50)])
+    write_jsonl(projects / "-code-old" / "s3.jsonl", [dict(assistant("m4", now - 40 * 86400, session_id="s3"))])
+    (tmp_path / "cache").mkdir()
+    totals = summarize(projects, tmp_path / "cache", PRICES, now)["projects"]
+    assert list(totals) == ["-code-payments-api"]  # not one you left more than 30 days ago
+    mine = totals["-code-payments-api"]
+    assert mine["cost"] == pytest.approx(3 * ONE_RESPONSE)  # its sessions and their subagents
+    assert (mine["sessions"], mine["worked"], mine["commits"]) == (2, 300, 2)
+    assert mine["since"] == date.fromtimestamp(now - 3 * 86400).isoformat()
 
 
 def test_burn_rate_follows_the_five_hour_block():
@@ -565,7 +604,7 @@ def test_the_prompt_is_marked_with_what_the_session_does_as_in_claude_code_sessi
 def test_the_model_shows_its_effort_and_modes():
     assert plain(render.model_tag("Opus 5.5")) == "[Opus 5.5]"
     assert plain(render.model_tag("Opus 5.5", "xhigh")) == "[Opus 5.5 xhigh]"
-    assert style(render.model_tag("Opus 5.5", "xhigh"), "xhigh") == DIMMED
+    assert style(render.model_tag("Opus 5.5", "xhigh"), "[Opus 5.5 xhigh]") == {("36",)}  # the model's colour
     raised = render.model_tag("Opus 5.5", "xhigh", "max", fast=True, thinking=False)
     assert plain(raised) == "[Opus 5.5 max·turn fast no think]" and style(raised, "max·turn") == {("33",)}
     assert plain(render.model_tag("Opus 5.5", "max", "max")) == "[Opus 5.5 max]"  # the turn runs at the session's
@@ -685,6 +724,18 @@ def test_work_line_with_the_session_tokens():
     assert plain(render.work_line(0, 0, 1, None)) == "+0 −0 │ 1 commit today"
 
 
+def test_project_line():
+    p = {"tokens": 2.04e9, "cost": 868.0, "sessions": 15, "worked": 14 * 3600 + 20 * 60, "since": "2026-12-02",
+         "commits": 34}
+    line = render.project_line(p)
+    assert plain(line) == "2B tok · $868 · 15 sessions · 14h 20m with Claude · 34 commits · since 2 Dec"
+    assert style(line, plain(line)) == DIMMED
+    p.update(sessions=1, worked=0, commits=None)  # not a git repository, nothing worked out from turns
+    assert plain(render.project_line(p)) == "2B tok · $868 · 1 session · since 2 Dec"
+    assert plain(render.rule(30, "Project " + "x" * 80)) == "Project xxxxxxxxxxxxxxxxxxx… ─"  # a long name is cut
+    assert plain(render.rule(5)) == "─────"
+
+
 def test_usage_week_and_burn_lines():
     s = {"today": {"tokens": 42e6, "cost": 21.0}, "avg_day_cost": 16.0,
          "last_30_days": {"tokens": 610e6, "cost": 340.0}, "last_6_months": {"tokens": 2.4e9, "cost": 1300.0},
@@ -794,7 +845,8 @@ def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch,
 
     write_jsonl(transcript, records + [tool_result("t2", now - 30, error=True), answer(now - 20)])
     shown = lines(prompt_cache={"warm": True, "expires_at": now + 250, "recache_tokens_if_cold": 90_000})
-    assert shown[1] == "○ #3 40s · $0.20 │ idle 20s · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 (1✗) │ ✓ Edit ×1"
+    assert re.fullmatch(r"○ #3 40s · \$0\.20 │ idle 2\ds · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 \(1✗\) │ ✓ Edit ×1",
+                        shown[1]), shown[1]  # idle for 20 s and the time the test took
 
     # what Claude Code says the session does wins over what the transcript suggests
     (claude_home / "sessions").mkdir()
@@ -804,32 +856,49 @@ def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch,
     assert shown.startswith("◉ #3 1m ") and " · $0.20 │ needs you │ ✗ Bash: npm test" in shown
 
 
-def test_a_dim_line_parts_the_sessions_numbers_from_those_of_all_sessions(claude_home, monkeypatch, capsys):
+def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home, monkeypatch, capsys):
     monkeypatch.delenv("COLUMNS", raising=False)
     (claude_home / "cache").mkdir()
     (claude_home / "cache" / "summary.json").write_text(json.dumps({
         "generated": time.time(), "today": {"tokens": 1e6, "cost": 2.0}, "avg_day_cost": None,
         "last_30_days": {"tokens": 1e7, "cost": 20.0}, "last_6_months": {"tokens": 1e8, "cost": 200.0},
         "week": {"cost": 58.0}, "commits_week": {"commits": 9, "repos": 3},
-        "commits_today": {"commits": 1, "repos": 1}}))
+        "commits_today": {"commits": 1, "repos": 1},
+        "projects": {"-code-p": {"tokens": 2e9, "cost": 868.0, "sessions": 15, "worked": 0, "since": "2026-12-02",
+                                 "commits": None}}}))
     data = {"model": {"display_name": "Opus 5.5"}, "workspace": {"current_dir": str(claude_home)},
-            "cost": {"total_lines_added": 12, "total_lines_removed": 3}}
-    cli.render_statusline(json.dumps(data))
-    out = capsys.readouterr().out.splitlines()
-    shown = [plain(line) for line in out]
+            "cost": {"total_lines_added": 12, "total_lines_removed": 3},
+            "transcript_path": str(claude_home / "projects" / "-code-p" / f"{SID}.jsonl")}
+
+    def render(**changes):
+        cli.render_statusline(json.dumps({**data, **changes}))
+        out = capsys.readouterr().out.splitlines()
+        return out, [plain(line) for line in out]
+
+    out, shown = render()
     widest = max(len(line) for line in shown if not line.startswith("─"))
-    i = shown.index("─" * widest)
-    assert shown[i - 1] == "+12 −3 │ 1 commit today" and shown[i + 1].startswith("Today ")
-    assert style(out[i], "─" * widest) == DIMMED  # as dim as the labels
+    i = shown.index("+12 −3 │ 1 commit today")
+    assert shown[i + 1] == "\u2800"  # a row that looks empty: Claude Code would drop an empty one
+    project_rule = f"Project {claude_home.name} "
+    assert shown[i + 2] == project_rule + "─" * (widest - len(project_rule))
+    assert shown[i + 3] == "2B tok · $868 · 15 sessions · since 2 Dec"
+    assert shown[i + 4] == "All projects " + "─" * (widest - 13)  # no gap here: one is enough
+    assert shown[i + 5].startswith("Today ") and shown[i + 6].startswith("This week")
+    assert style(out[i + 4], "All projects") == UNSTYLED  # the name as bright as the session's time and cost
+    assert style(out[i + 4], "─" * (widest - 13)) == DIMMED  # the line as dim as the labels
+
+    _, shown = render(transcript_path=str(claude_home / "projects" / "-code-q" / f"{SID}.jsonl"))
+    assert not any(line.startswith("Project") for line in shown)  # a project not counted: no section for it
 
     monkeypatch.setenv("COLUMNS", "40")
-    cli.render_statusline(json.dumps(data))
-    assert "─" * 36 in plain(capsys.readouterr().out).splitlines()  # no wider than the terminal
+    _, shown = render()
+    assert "All projects " + "─" * 23 in shown  # no wider than the terminal
 
     (claude_home / "config.json").write_text(json.dumps({"lines": {"session": False, "context": False,
-                                                                   "work": False}}))
-    cli.render_statusline(json.dumps(data))
-    assert "─" not in plain(capsys.readouterr().out)  # nothing of the session to part it from
+                                                                   "work": False, "project": False}}))
+    _, shown = render()
+    assert shown[0].startswith("All projects ─") and shown[1].startswith("Today ")  # the title says what it is,
+    # and nothing above it to keep apart
 
 
 def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):

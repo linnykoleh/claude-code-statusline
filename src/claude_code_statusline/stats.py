@@ -8,7 +8,7 @@ import subprocess
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from claude_code_statusline.pricing import Prices
 from claude_code_statusline.usage import Tokens, add_tokens, cost_of, daily_tokens, recent_responses, scan, total_tokens
@@ -49,7 +49,43 @@ def summarize(projects_dir: Path, cache_dir: Path, prices: Prices, now: Optional
         "burn": burn_rate(files, prices, now),
         "commits_today": count_commits(repos, datetime.combine(today, datetime.min.time())),
         "commits_week": count_commits(repos, datetime.combine(monday, datetime.min.time())),
+        "projects": project_totals(files, projects_dir, prices, now),
     }
+
+
+def project_totals(files: Dict[str, dict], projects_dir: Path, prices: Prices, now: float) -> Dict[str, dict]:
+    """{project folder: its numbers} for the projects you worked in during the last 30 days, which is where a session
+    can be open now: the tokens and cost of all its sessions and their subagents, how many sessions, how long Claude
+    worked on their prompts, since when its transcripts go back, and your commits in its repository since then."""
+    groups: Dict[str, List[Tuple[Path, dict]]] = {}
+    for path, data in files.items():
+        try:
+            rel = Path(path).relative_to(projects_dir)
+        except ValueError:
+            continue
+        groups.setdefault(rel.parts[0], []).append((rel, data))
+    totals: Dict[str, dict] = {}
+    for folder, entries in groups.items():
+        if not any(d.get("last_ts") and now - d["last_ts"] < REPO_LOOKBACK_DAYS * 86400 for _, d in entries):
+            continue
+        tokens: Tokens = {}
+        for _, d in entries:
+            for t in d["days"].values():
+                for model, counts in t.items():
+                    add_tokens(tokens, model, counts)
+        days = [day for _, d in entries for day in d["days"]]
+        if not days:
+            continue
+        since = min(days)
+        sessions = [d for rel, d in entries if len(rel.parts) == 2]  # the subagents' transcripts are deeper
+        cwd = next((d["cwd"] for d in sessions if d.get("cwd") and os.path.isdir(d["cwd"])), "")
+        top = (_git(cwd, "rev-parse", "--show-toplevel") or "").strip() if cwd else ""
+        totals[folder] = {
+            "tokens": total_tokens(tokens), "cost": cost_of(tokens, prices), "sessions": len(sessions),
+            "worked": sum(d.get("worked") or 0 for _, d in entries), "since": since,
+            "commits": count_commits([top], datetime.fromisoformat(since))["commits"] if top else None,
+        }
+    return totals
 
 
 def months_ago(d: date, months: int) -> date:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import time
+from datetime import date
 from typing import Dict, List, Optional
 
 from claude_code_statusline.usage import parse_ts
@@ -15,6 +16,8 @@ RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = (f"\033[{n}m" for n in (31, 32, 33, 34
 # what a session does, marked and coloured as in Claude Code Sessions (ccs)
 BRIGHT_GREEN, LIGHT_BLUE, PINK = "\033[38;5;41m", "\033[38;5;75m", "\033[1;38;5;213m"
 SPINNER = "◐◓◑◒"  # the working mark turns a quarter each update
+# an empty-looking row: Claude Code drops empty rows and rows of spaces, but not this blank Braille pattern
+GAP = "\u2800"
 SEP = f"{DIM} │ {RESET}"
 BAR_CELLS = 14  # about 7 % each
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
@@ -138,13 +141,13 @@ def branch_text(branch: str, dirty: bool, issue_url: str = "") -> str:
 
 
 def model_tag(model: str, effort: str = "", turn_effort: str = "", fast: bool = False, thinking: bool = True) -> str:
-    """[Opus 5.5 xhigh]: the model and its effort, and fast mode or thinking turned off when so. An effort a skill or
-    ultrathink raised for the turn shows instead of the session's, in colour: max·turn."""
+    """[Opus 5.5 xhigh]: the model and its effort, in the model's colour, and fast mode or thinking turned off when so.
+    An effort a skill or ultrathink raised for the turn shows instead of the session's, in yellow: max·turn."""
     extras = []
     if turn_effort and turn_effort != effort:
         extras.append(c(YELLOW, f"{printable(turn_effort)}·turn"))
     elif effort:
-        extras.append(dim(printable(effort)))
+        extras.append(c(CYAN, printable(effort)))
     if fast:
         extras.append(c(YELLOW, "fast"))
     if not thinking:
@@ -367,9 +370,27 @@ def pr_text(pr: Optional[dict]) -> Optional[str]:
     return text
 
 
-def rule(width: int) -> str:
-    """A line across the status line, as dim as the labels."""
-    return dim("─" * width)
+def rule(width: int, title: str = "") -> str:
+    """A dim line across the status line that starts with the name of what comes under it, "All projects ─────": the
+    name in the terminal's own colour, as the session's time and cost, so that the parts stand out."""
+    head = f"{clip(title, max(1, width - 2))} " if title else ""
+    return head + dim("─" * max(1, width - len(head)))
+
+
+def project_line(p: dict) -> str:
+    """The project over all its sessions: 2.0B tok · $868 · 15 sessions · 14h 20m with Claude · 34 commits · since
+    2 Dec. Its transcripts go back to that day: Claude Code deletes older ones."""
+    def counted(n: int, noun: str) -> str:
+        return f"{n} {noun}{'' if n == 1 else 's'}"
+
+    parts = [f"{fmt_tokens(p['tokens'])} tok", fmt_usd(p["cost"]), counted(p["sessions"], "session")]
+    if p.get("worked"):
+        parts.append(f"{fmt_duration(p['worked'], days=False)} with Claude")
+    if p.get("commits") is not None:
+        parts.append(counted(p["commits"], "commit"))
+    since = date.fromisoformat(p["since"])
+    parts.append(f"since {since.day} {since.strftime('%b')}")
+    return dim(" · ".join(parts))
 
 
 def usage_line(s: dict) -> str:

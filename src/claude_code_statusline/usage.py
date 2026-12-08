@@ -18,7 +18,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from claude_code_statusline.pricing import Prices, price_for
 
 KINDS = ("input", "output", "cache_write", "cache_write_1h", "cache_read")
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 RECENT_SECONDS = 24 * 3600  # per-response detail is kept this long, for the 5-hour burn rate
 
 # {model: [input, output, cache_write, cache_write_1h, cache_read]}
@@ -90,15 +90,24 @@ def owner_session(path: Path, projects_dir: Path) -> str:
 
 
 def parse_file(path: Path, session_id: str, now: float) -> dict:
-    """Usage of one transcript: per local day, plus per response for the last 24 hours."""
+    """Usage of one transcript: per local day, plus per response for the last 24 hours, and how long Claude worked on
+    its prompts."""
     days: Dict[str, Tokens] = {}
     recent: List[list] = []
     seen = set()
     cwd = ""
     last_ts = None
+    prompt, worked = None, {}  # {prompt: seconds}
     for rec in records(path):
         if not cwd and rec.get("cwd"):
             cwd = rec["cwd"]
+        if rec.get("type") == "user" and human_prompt(rec):
+            prompt = rec.get("timestamp")
+        elif rec.get("type") == "system" and rec.get("subtype") == "turn_duration" and prompt is not None:
+            # counted from the prompt, so a prompt Claude came back to after its agents ended has its last one
+            took = rec.get("durationMs")
+            if isinstance(took, (int, float)):
+                worked[prompt] = max(worked.get(prompt, 0), took / 1000)
         if rec.get("type") != "assistant":
             continue
         # A resumed or forked session can carry records copied from the session it came from;
@@ -118,7 +127,12 @@ def parse_file(path: Path, session_id: str, now: float) -> dict:
         if now - ts < RECENT_SECONDS:
             recent.append([ts, msg["model"], counts])
         last_ts = ts if last_ts is None else max(last_ts, ts)
-    return {"days": days, "recent": recent, "cwd": cwd, "last_ts": last_ts}
+    return {"days": days, "recent": recent, "cwd": cwd, "last_ts": last_ts, "worked": sum(worked.values())}
+
+
+def human_prompt(rec: dict) -> bool:
+    origin = rec.get("origin")
+    return (origin.get("kind") if isinstance(origin, dict) else rec.get("turnOrigin")) == "human"
 
 
 def transcript_files(projects_dir: Path) -> Iterator[Path]:
