@@ -86,17 +86,17 @@ The picture above, line by line. In it, Claude works on the twelfth prompt of a 
 ```
 [Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
 Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
-◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ◐ Bash: pytest tests/test_refund.py -q │ ✗ Bash: npm test │ ✓ Read ×6
+◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)
 Agents: ◐ Explore: Finding the retry code (1m 13s) · 4 done │ Explore ×3, Plan ×2 │ 1.7M tok · $3.43
 ▸ Add the retry limit (2/5)
 +97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
 
 Project payments-api ──────────────────────────────────────────────────────────────────────
-987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun
+  987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun
 All projects ──────────────────────────────────────────────────────────────────────────────
-Today 21M tok · $36 (1.5× avg)  │  Last 30 days 516M tok · $723  │  Last 6 months 3B tok · $4.2k
-This week: 9 commits · 3 repos · $59
-Burn $11/h → ~$59 by 13:00
+  Today 21M tok · $36 (1.5× avg)  │  Last 30 days 516M tok · $723  │  Last 6 months 3B tok · $4.2k
+  This week: 9 commits · 3 repos · $59
+  Burn $11/h → ~$59 by 13:00
 ```
 
 It has three parts. The first six lines are about **this session**. Under a blank row, `Project payments-api` sums up
@@ -126,15 +126,15 @@ the name of the line in brackets.
 | `5h ████░░░░░░░░░░ 28% (resets in 2h 45m)` | how much of your 5-hour usage limit is used, and when the window resets. Blue, yellow from 70 %, red from 90 %. Pro and Max plans only |
 | `Week █████░░░░░░░░░ 38% (resets in 3d 4h)` | the same for the weekly limit |
 
-**What Claude does now** (`tools`): `◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ✗ Bash: npm test │ ✓ Read ×6`
+**What Claude does now** (`tools`): `◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ✗ Bash │ ✓ Read ×6`
 
 | Part | Means |
 |---|---|
 | `◐ #12 1m 14s · $0.42` | the session's state and the prompt it is about. The mark, as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): **◐ green, turning**: Claude is working. **◉ pink**, with `needs you`: Claude waits for your answer (a permission prompt, a question). **○ blue**: Claude is done and waits for your next prompt. `#12`: your twelfth prompt in this session. `1m 14s`: how long Claude has worked on it so far, and once it is done, how long it took. `$0.42`: what this prompt has cost (see [What a prompt costs](#what-a-prompt-costs)) |
 | `idle 3m · cache 2m` | while Claude waits for you: since when, and how long the prompt cache stays warm. `cache cold, next prompt +450k tok`: the cache has expired, so your next prompt writes the whole conversation to it again, which costs more |
 | `◐ skill tdd` | the skill at work in this prompt |
-| `◐ Edit: refund.py` | the tools running now (at most two) and what they work on: a file, a command, a pattern |
-| `✗ Bash: npm test` | the last tool call that failed in this prompt |
+| `◐ Edit: refund.py` | the tools running now (at most two) and what they work on: a file, a pattern, a host. A shell command is not shown, only `Bash` |
+| `✗ Bash` | the last tool call that failed in this prompt |
 | `⊘ 1 auto-blocked` | tool calls refused in this prompt: `auto-blocked` by the auto mode's classifier, `rejected` by you, `blocked by rule` by a permission rule |
 | `⚠ API 429 ×2 · hook ✗ Stop · MCP ✗ jira` | other trouble in this prompt: API errors (429 is a rate limit), hooks that failed, MCP servers that dropped |
 | `✓ Read ×6`, `✓ Bash ×12 (2✗)` | the four tools the session used most, how many times, and how many of those calls failed |

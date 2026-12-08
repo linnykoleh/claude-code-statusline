@@ -320,11 +320,10 @@ def result_text(block: dict) -> str:
 
 
 def target(name: str, inp: dict) -> str:
-    """What a tool works on, in a few words: a file name, a command, a pattern, a host."""
+    """What a tool works on, in a few words: a file name, a pattern, a host. Not a shell command: it is long, changes
+    with every call, and nobody reads it there."""
     if name in ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit"):
         text = os.path.basename(str(inp.get("file_path") or inp.get("notebook_path") or ""))
-    elif name == "Bash":
-        text = next(iter(str(inp.get("command") or "").strip().splitlines()), "")
     elif name in ("Grep", "Glob"):
         text = str(inp.get("pattern") or "")
     elif name == "WebFetch":

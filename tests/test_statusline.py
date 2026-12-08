@@ -205,7 +205,7 @@ def test_session_tools_running_and_done(tmp_path):
     ])
     s = session.read(t, SID)
     assert s["counts"] == {"Read": 2}
-    assert [(r["name"], r["target"]) for r in s["running"].values()] == [("Bash", "pytest tests/test_refund.py -q")]
+    assert [(r["name"], r["target"]) for r in s["running"].values()] == [("Bash", "")]  # not its command
 
 
 def test_session_todos_and_tasks(tmp_path):
@@ -290,8 +290,8 @@ def test_session_keeps_what_went_wrong_in_the_turn(tmp_path):
     base = 1_000_000.0
     records = [
         prompt(base, n=1),
-        tool_use("t1", "Bash", base + 1, command="npm test"), tool_result("t1", base + 2, error=True),
-        tool_use("t2", "Bash", base + 3, command="rm -rf build"),
+        tool_use("t1", "Edit", base + 1, file_path="/x/refund.py"), tool_result("t1", base + 2, error=True),
+        tool_use("t2", "Edit", base + 3, file_path="/x/retry.py"),
         dict(tool_result("t2", base + 4, error=True), toolDenialKind="automode-blocked"),
         tool_use("t3", "Bash", base + 5, command="ls"), tool_result("t3", base + 6),
         answer(base + 7, stop="stop_sequence", isApiErrorMessage=True, apiErrorStatus=429, error="rate_limit"),
@@ -303,13 +303,13 @@ def test_session_keeps_what_went_wrong_in_the_turn(tmp_path):
     ]
     t = write_jsonl(tmp_path / f"{SID}.jsonl", records)
     s = session.read(t, SID)
-    assert s["counts"] == {"Bash": 3} and s["errors"] == {"Bash": 2}
-    assert s["now"]["failed"] == {"name": "Bash", "target": "npm test"}  # the refused call is not a failure
+    assert s["counts"] == {"Edit": 2, "Bash": 1} and s["errors"] == {"Edit": 2}
+    assert s["now"]["failed"] == {"name": "Edit", "target": "refund.py"}  # the refused call is not a failure
     assert s["now"]["denied"] == {"automode-blocked": 1}
     assert s["now"]["api"] == {"n": 2, "status": "server_error"}
     assert s["now"]["hooks"] == ["PreToolUse", "Stop"]
     s = session.read(write_jsonl(t, records + [prompt(base + 60, n=2)]), SID, s)
-    assert s["now"] == session.new_turn() and s["errors"] == {"Bash": 2}  # a new prompt starts afresh
+    assert s["now"] == session.new_turn() and s["errors"] == {"Edit": 2}  # a new prompt starts afresh
 
 
 def test_session_counts_the_files_it_changed(tmp_path):
@@ -610,7 +610,7 @@ def test_the_model_shows_its_effort_and_modes():
     assert plain(render.model_tag("Opus 5.5", "max", "max")) == "[Opus 5.5 max]"  # the turn runs at the session's
     line = render.session_line("Opus 5.5", "payments-api", "main", False, "Make every refund idempotent across providers",
                                60, 1.0, None, effort="xhigh")
-    assert plain(line) == "[Opus 5.5 xhigh] │ payments-api git:(main) │ Make every refund idemp… │ ⏱ 1m │ $1.00"
+    assert plain(line) == "[Opus 5.5 xhigh] │ payments-api git:(main) │ Make every refund idempotent… │ ⏱ 1m │ $1.00"
 
 
 def test_work_line_counts_the_files_and_links_the_pull_request():
@@ -840,12 +840,12 @@ def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch,
     shown = lines()
     assert shown[0] == f"[Opus 5.5 xhigh] │ {claude_home.name} │ Refund retries │ ⏱ 10m │ $1.00"
     assert shown[1][0] in render.SPINNER and shown[1][1:].startswith(" #3 1m ")
-    assert " · $0.20 │ ◐ Bash: npm test │ ✓ Edit ×1" in shown[1]
+    assert " · $0.20 │ ◐ Bash │ ✓ Edit ×1" in shown[1]  # without its command
     assert shown[2] == "+12 −3 in 1 file │ PR #12 pending │ Tokens 6k (in 10 · out 100 · cache 6k)"
 
     write_jsonl(transcript, records + [tool_result("t2", now - 30, error=True), answer(now - 20)])
     shown = lines(prompt_cache={"warm": True, "expires_at": now + 250, "recache_tokens_if_cold": 90_000})
-    assert re.fullmatch(r"○ #3 40s · \$0\.20 │ idle 2\ds · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 \(1✗\) │ ✓ Edit ×1",
+    assert re.fullmatch(r"○ #3 40s · \$0\.20 │ idle 2\ds · cache 4m │ ✗ Bash │ ✓ Bash ×1 \(1✗\) │ ✓ Edit ×1",
                         shown[1]), shown[1]  # idle for 20 s and the time the test took
 
     # what Claude Code says the session does wins over what the transcript suggests
@@ -853,7 +853,7 @@ def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch,
     (claude_home / "sessions" / "4242.json").write_text(json.dumps({"pid": 4242, "sessionId": SID, "status": "waiting"}))
     monkeypatch.setenv("CLAUDE_PID", "4242")
     shown = lines()[1]
-    assert shown.startswith("◉ #3 1m ") and " · $0.20 │ needs you │ ✗ Bash: npm test" in shown
+    assert shown.startswith("◉ #3 1m ") and " · $0.20 │ needs you │ ✗ Bash │" in shown
 
 
 def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home, monkeypatch, capsys):
@@ -881,9 +881,9 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
     assert shown[i + 1] == "\u2800"  # a row that looks empty: Claude Code would drop an empty one
     project_rule = f"Project {claude_home.name} "
     assert shown[i + 2] == project_rule + "─" * (widest - len(project_rule))
-    assert shown[i + 3] == "2B tok · $868 · 15 sessions · since 2 Dec"
+    assert shown[i + 3] == "\u2800 2B tok · $868 · 15 sessions · since 2 Dec"  # set in under the title, as a list
     assert shown[i + 4] == "All projects " + "─" * (widest - 13)  # no gap here: one is enough
-    assert shown[i + 5].startswith("Today ") and shown[i + 6].startswith("This week")
+    assert shown[i + 5].startswith("\u2800 Today ") and shown[i + 6].startswith("\u2800 This week")
     assert style(out[i + 4], "All projects") == UNSTYLED  # the name as bright as the session's time and cost
     assert style(out[i + 4], "─" * (widest - 13)) == DIMMED  # the line as dim as the labels
 
@@ -897,7 +897,7 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
     (claude_home / "config.json").write_text(json.dumps({"lines": {"session": False, "context": False,
                                                                    "work": False, "project": False}}))
     _, shown = render()
-    assert shown[0].startswith("All projects ─") and shown[1].startswith("Today ")  # the title says what it is,
+    assert shown[0].startswith("All projects ─") and shown[1].startswith("\u2800 Today ")  # the title says what it is,
     # and nothing above it to keep apart
 
 

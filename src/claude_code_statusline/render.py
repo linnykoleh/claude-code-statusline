@@ -18,10 +18,11 @@ BRIGHT_GREEN, LIGHT_BLUE, PINK = "\033[38;5;41m", "\033[38;5;75m", "\033[1;38;5;
 SPINNER = "◐◓◑◒"  # the working mark turns a quarter each update
 # an empty-looking row: Claude Code drops empty rows and rows of spaces, but not this blank Braille pattern
 GAP = "\u2800"
+INDENT = GAP + " "  # numbers under a section's title stand in by two columns; Claude Code trims leading spaces
 SEP = f"{DIM} │ {RESET}"
 BAR_CELLS = 14  # about 7 % each
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
-TITLE_LEN = 24  # the first line is the widest: a longer session name would push the time and cost off a 17" screen
+TITLE_LEN = 29  # the first line is the widest: a longer session name would push the time and cost off a 17" screen
 DENIALS = {"automode-blocked": "auto-blocked", "user-rejected": "rejected", "permission-rule": "blocked by rule"}
 REVIEW = {"approved": GREEN, "changes_requested": RED}  # pending and draft stay dim
 
