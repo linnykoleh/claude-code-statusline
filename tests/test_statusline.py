@@ -507,7 +507,7 @@ def test_tools_line_tells_the_turn_and_what_went_wrong_before_the_counts():
     busy = {"n": 12, "start": now - 72, "busy": True, "end": None, "took": None}
     running = {"t1": {"name": "Bash", "target": "pytest -q", "start": iso(now - 3)}}
     counts, errors = {"Read": 6, "Bash": 12, "Grep": 2, "Edit": 5}, {"Bash": 2}
-    before = [render.turn_text(busy, 0.42, now), render.waiting_text(busy, {}, now),
+    before = [render.turn_text(busy, 0.42, now, "working"), render.waiting_text(busy, {}, now),
               render.skill_text("superpowers:test-driven-development")]
     happened = {"failed": {"name": "Bash", "target": "npm test"}, "denied": {"automode-blocked": 1},
                 "api": {"n": 2, "status": "429"}, "hooks": ["Stop"], "mcp": ["claude.ai Jira"]}
@@ -523,14 +523,15 @@ def test_tools_line_tells_the_turn_and_what_went_wrong_before_the_counts():
     # what does not fit the terminal goes, from the end: the counts first
     narrow = plain(render.tools_line(running, counts, now, errors, before, after, width=98))
     assert narrow == "◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
-    assert plain(render.tools_line({}, counts, now, None, [render.turn_text(busy, None, now)], [], width=10)) == (
+    assert plain(render.tools_line({}, counts, now, None, [render.turn_text(busy, None, now, "working")], [],
+                                   width=10)) == (
         "◐ #12 1m 12s")  # the first part stays, however narrow
 
 
 def test_while_claude_waits_the_line_tells_since_when_and_how_long_the_cache_stays_warm():
     now = 1_000_000.0
     done = {"n": 12, "start": now - 900, "busy": False, "end": now - 180, "took": 52}
-    assert plain(render.turn_text(done, 0.31, now)) == "✓ #12 52s · $0.31"
+    assert plain(render.turn_text(done, 0.31, now, "waiting")) == "○ #12 52s · $0.31"
     assert plain(render.waiting_text(done, None, now)) == "idle 3m"
     warm = {"warm": True, "ttl": "5m", "expires_at": now + 125, "recache_tokens_if_cold": 450_000}
     assert plain(render.waiting_text(done, warm, now)) == "idle 3m · cache 2m"
@@ -540,9 +541,25 @@ def test_while_claude_waits_the_line_tells_since_when_and_how_long_the_cache_sta
     cold = render.waiting_text(done, dict(warm, warm=False, expires_at=None), now)
     assert plain(cold) == "idle 3m · cache cold, next prompt +450k tok" and style(cold, "cache cold") == {("33",)}
     assert plain(render.waiting_text(done, dict(warm, expires_at=now - 1), now)).endswith("cache cold, next prompt +450k tok")
-    assert render.waiting_text(dict(done, busy=True), warm, now) is None  # the cache is warm while Claude works
     assert plain(render.waiting_text(None, warm, now)) == "cache 2m"
-    assert render.waiting_text(None, {}, now) is None and render.turn_text(None, 1.0, now) is None
+    assert render.waiting_text(None, {}, now) is None and render.turn_text(None, 1.0, now, "waiting") is None
+
+
+def test_the_prompt_is_marked_with_what_the_session_does_as_in_claude_code_sessions():
+    now = 1_000_000.0
+    turn = {"n": 12, "start": now - 125, "busy": True, "end": None, "took": None}
+    frames = [render.turn_text(turn, 0.42, now, "working", frame) for frame in range(5)]
+    assert [plain(f)[0] for f in frames] == ["◐", "◓", "◑", "◒", "◐"]  # it turns a quarter each update
+    assert plain(frames[0]) == "◐ #12 2m 5s · $0.42" and style(frames[0], "◐") == {("38", "5", "41")}
+    needs = render.turn_text(turn, 0.42, now, "needs you")
+    assert plain(needs) == "◉ #12 2m 5s · $0.42" and style(needs, "◉") == {("1", "38", "5", "213")}
+    assert plain(render.needs_you_text("needs you")) == "needs you" and render.needs_you_text("working") is None
+    done = dict(turn, busy=False, end=now - 60, took=52)
+    waiting = render.turn_text(done, 0.31, now, "waiting")
+    assert plain(waiting) == "○ #12 52s · $0.31" and style(waiting, "○") == {("38", "5", "75")}
+    assert plain(render.turn_text(turn, None, now, "waiting")) == "○ #12"  # Claude Code says idle before the transcript
+    assert plain(render.turn_text(None, None, now, "working")) == "◐"  # no prompt known yet
+    assert render.turn_text(None, None, now, "waiting") is render.turn_text(turn, None, now, "") is None
 
 
 def test_the_model_shows_its_effort_and_modes():
@@ -582,6 +599,19 @@ def test_the_cost_of_a_prompt_counts_from_the_last_cost_seen_before_it(tmp_path,
     assert cli.prompt_cost(SID, 200.0, 0.10) is None  # the cost began anew
     assert cli.prompt_cost("other", 300.0, 5.0) is None  # first seen mid-prompt: what came before is unknown
     assert cli.prompt_cost(SID, 300.0, None) is None
+
+
+def test_the_session_says_what_it_does_in_a_file_of_its_claude_code(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "LIVE_DIR", tmp_path)
+    (tmp_path / "4242.json").write_text(json.dumps({"pid": 4242, "sessionId": SID, "status": "busy"}))
+    (tmp_path / "5151.json").write_text(json.dumps({"pid": 5151, "sessionId": SID, "status": "thinking"}))
+    monkeypatch.setenv("CLAUDE_PID", "4242")
+    assert cli.live_status(SID) == "busy"
+    assert cli.live_status("another-session") is None  # the file is of another session
+    assert cli.live_status(None) is None
+    for pid in ("5151", "", "../4242", "7"):  # a state it does not know, no process named, a path, no file
+        monkeypatch.setenv("CLAUDE_PID", pid)
+        assert cli.live_status(SID) is None
 
 
 def test_the_tools_line_fits_the_terminal_claude_code_reports(monkeypatch):
@@ -748,12 +778,20 @@ def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch,
     write_jsonl(transcript, records)
     shown = lines()
     assert shown[0] == f"[Opus 5.5 xhigh] │ {claude_home.name} │ Refund retries │ ⏱ 10m │ $1.00"
-    assert shown[1].startswith("◐ #3 1m ") and " · $0.20 │ ◐ Bash: npm test │ ✓ Edit ×1" in shown[1]
+    assert shown[1][0] in render.SPINNER and shown[1][1:].startswith(" #3 1m ")
+    assert " · $0.20 │ ◐ Bash: npm test │ ✓ Edit ×1" in shown[1]
     assert shown[2] == "+12 −3 in 1 file │ PR #12 pending │ Tokens 6k (in 10 · out 100 · cache 6k)"
 
     write_jsonl(transcript, records + [tool_result("t2", now - 30, error=True), answer(now - 20)])
     shown = lines(prompt_cache={"warm": True, "expires_at": now + 250, "recache_tokens_if_cold": 90_000})
-    assert shown[1] == "✓ #3 40s · $0.20 │ idle 20s · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 (1✗) │ ✓ Edit ×1"
+    assert shown[1] == "○ #3 40s · $0.20 │ idle 20s · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 (1✗) │ ✓ Edit ×1"
+
+    # what Claude Code says the session does wins over what the transcript suggests
+    (claude_home / "sessions").mkdir()
+    (claude_home / "sessions" / "4242.json").write_text(json.dumps({"pid": 4242, "sessionId": SID, "status": "waiting"}))
+    monkeypatch.setenv("CLAUDE_PID", "4242")
+    shown = lines()[1]
+    assert shown.startswith("◉ #3 1m ") and " · $0.20 │ needs you │ ✗ Bash: npm test" in shown
 
 
 def test_a_dim_line_parts_the_sessions_numbers_from_those_of_all_sessions(claude_home, monkeypatch, capsys):
@@ -952,6 +990,7 @@ def claude_home(tmp_path, monkeypatch, quick_refresh):
     monkeypatch.setattr(cli, "PROJECTS_DIR", tmp_path / "projects")
     monkeypatch.setattr(cli, "SETTINGS", tmp_path / "settings.json")
     monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(cli, "LIVE_DIR", tmp_path / "sessions")
     monkeypatch.setattr(cli, "own_command", lambda: "/bin/claude-code-statusline")
     monkeypatch.setattr(cli, "spawn", lambda *a: None)
     monkeypatch.setenv("CLAUDE_CODE_STATUSLINE_CONFIG", str(tmp_path / "config.json"))
@@ -964,7 +1003,7 @@ def test_install_keeps_the_old_status_line_for_uninstall(claude_home):
 
     assert cli.main(["install"]) == 0
     assert json.loads(settings.read_text()) == {"model": "opus", "statusLine": {
-        "type": "command", "command": "/bin/claude-code-statusline", "refreshInterval": 10}}
+        "type": "command", "command": "/bin/claude-code-statusline", "refreshInterval": cli.REFRESH_INTERVAL}}
     cfg = json.loads((claude_home / "config.json").read_text())
     assert cfg["previous_command"] == "my-hud" and "base_command" not in cfg  # kept, not shown above ours
     assert list(claude_home.glob("settings.json.bak-*"))
@@ -1009,7 +1048,7 @@ def test_install_replaces_the_command_of_an_old_install_without_keeping_it_as_th
     settings.write_text(json.dumps({"statusLine": old}))
     assert cli.main(["install"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline",
-                                                                  refreshInterval=10)
+                                                                  refreshInterval=cli.REFRESH_INTERVAL)
     assert not json.loads(config.read_text())["previous_command"]  # the old command is not a status line to put back
 
     settings.write_text(json.dumps({"statusLine": old}))
@@ -1069,7 +1108,7 @@ def test_install_keeps_the_status_line_you_have_now(claude_home, capsys):
     assert cli.main(["install"]) == 0
     assert json.loads(config.read_text())["previous_command"] == "new-hud"
     assert json.loads(settings.read_text())["statusLine"] == {
-        "type": "command", "command": "/bin/claude-code-statusline", "padding": 0, "refreshInterval": 10}
+        "type": "command", "command": "/bin/claude-code-statusline", "padding": 0, "refreshInterval": cli.REFRESH_INTERVAL}
     assert "new-hud" in capsys.readouterr().out
 
 
@@ -1209,12 +1248,12 @@ def test_running_install_again_leaves_the_settings_file_alone(claude_home):
 
 # --- Claude Code runs the status line every 10 seconds, so that what the background counts shows without a prompt ---
 
-def test_install_has_claude_code_run_the_status_line_every_10_seconds(claude_home):
+def test_install_has_claude_code_run_the_status_line_every_few_seconds(claude_home):
     settings, config = claude_home / "settings.json", claude_home / "config.json"
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "my-hud", "padding": 2}}))
     assert cli.main(["install"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == {
-        "type": "command", "command": "/bin/claude-code-statusline", "padding": 2, "refreshInterval": 10}
+        "type": "command", "command": "/bin/claude-code-statusline", "padding": 2, "refreshInterval": cli.REFRESH_INTERVAL}
     assert json.loads(config.read_text())["refresh_interval_added"] is True  # so that uninstall takes it out again
 
 
@@ -1232,7 +1271,7 @@ def test_uninstall_takes_out_the_refresh_interval_install_added_and_leaves_yours
     hud = {"type": "command", "command": "my-hud", "padding": 2}
     settings.write_text(json.dumps({"statusLine": hud}))
     assert cli.main(["install"]) == 0
-    assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == 10
+    assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == cli.REFRESH_INTERVAL
     assert cli.main(["uninstall"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == hud  # as it was, without our interval
     assert "refresh_interval_added" not in json.loads(config.read_text())  # the flag goes too
@@ -1264,14 +1303,17 @@ def test_a_status_line_that_is_not_ours_does_not_inherit_the_flag_of_an_earlier_
     assert json.loads(settings.read_text())["statusLine"] == own  # its interval is not ours to take out
 
 
-def test_installing_over_our_own_status_line_keeps_the_interval_and_the_flag(claude_home):
+def test_installing_over_our_own_status_line_keeps_the_flag_and_moves_an_interval_it_added(claude_home):
     settings, config = claude_home / "settings.json", claude_home / "config.json"
-    ours = {"type": "command", "command": "/old/place/claude-code-statusline", "refreshInterval": 10}  # an upgrade
+    ours = {"type": "command", "command": "/old/place/claude-code-statusline", "refreshInterval": 30}  # you set it
     settings.write_text(json.dumps({"statusLine": ours}))
     config.write_text(json.dumps({"previous_command": "my-hud", "refresh_interval_added": True}))
     assert cli.main(["install"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == dict(ours, command="/bin/claude-code-statusline")
     assert json.loads(config.read_text())["refresh_interval_added"] is True
+    settings.write_text(json.dumps({"statusLine": dict(ours, refreshInterval=10)}))  # what an earlier version added
+    assert cli.main(["install"]) == 0
+    assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == cli.REFRESH_INTERVAL
     assert cli.main(["uninstall"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud"}
 
@@ -1431,7 +1473,7 @@ def test_an_old_install_is_taken_over_with_its_settings_and_its_previous_status_
 
     assert cli.main(["install"]) == 0
     assert json.loads(cli.SETTINGS.read_text())["statusLine"] == dict(old, command="/bin/claude-code-statusline",
-                                                                      refreshInterval=10)
+                                                                      refreshInterval=cli.REFRESH_INTERVAL)
     cfg = json.loads((config_dir / "config.json").read_text())
     assert cfg["previous_command"] == "my-hud" and cfg["issue_url"] == "https://tracker.test/browse/{key}"
     assert not old_name(config_dir).exists()

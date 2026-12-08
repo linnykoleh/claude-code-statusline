@@ -33,7 +33,9 @@ CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Appl
           "google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 
 # the terminal: One Dark colours, as in the claude-code-sessions demo
-PALETTE = {31: "#e06c75", 32: "#98c379", 33: "#e5c07b", 34: "#61afef", 35: "#c678dd", 36: "#56b6c2"}
+PALETTE = {31: "#e06c75", 32: "#98c379", 33: "#e5c07b", 34: "#61afef", 35: "#c678dd", 36: "#56b6c2",
+           # of the 256 colours (38;5;N, kept here as 1000 + N): the marks of what the session does
+           1041: "#00d75f", 1075: "#5fafff", 1213: "#ff87ff"}
 BG, FG = "#1e1f29", "#d6d6d6"
 
 
@@ -244,7 +246,10 @@ def to_html(line: str) -> str:
     for m in SGR.finditer(line):
         out.append(span(line[pos:m.start()]))
         pos = m.end()
-        for code in [int(x) for x in (m.group(1) or "0").split(";") if x]:
+        codes = [int(x) for x in (m.group(1) or "0").split(";") if x]
+        if codes[-3:-1] == [38, 5]:
+            codes = codes[:-3] + [1000 + codes[-1]]
+        for code in codes:
             if code == 0:
                 fg, bold, dim = None, False, False
             elif code == 1:

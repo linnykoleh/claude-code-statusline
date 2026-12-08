@@ -39,13 +39,15 @@ from claude_code_statusline.stats import read_summary, run_git, summarize, write
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 PROJECTS_DIR = CLAUDE_DIR / "projects"
 SETTINGS = CLAUDE_DIR / "settings.json"
+LIVE_DIR = CLAUDE_DIR / "sessions"  # what each running Claude Code is doing, in a file named after its process
 # the cache of versions before 0.2.0 was in a folder of another name: adopt_old_folder moves it here where it is first
 # used, which is drawing the status line, a refresh, and uninstall
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "claude-code-statusline"
 
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
-REFRESH_INTERVAL = 10   # seconds; install has Claude Code also run the status line this often, not only on prompts
+REFRESH_INTERVAL = 2    # seconds; install has Claude Code also run the status line this often, not only on prompts
+OLD_REFRESH_INTERVALS = (10,)  # what earlier versions' install added: an upgrade moves them to REFRESH_INTERVAL
 BASE_TIMEOUT = 5        # seconds for the status line you had before
 STALE_LOCK = 120        # seconds; an older refresh lock was left by a crashed run
 SESSION_SYNC_LIMIT = 1 << 20  # bytes of new transcript read while rendering; more is read in the background
@@ -123,7 +125,9 @@ def render_statusline(raw: str) -> int:
     state = session_info(transcript) if transcript and any(show[k] for k in ("session", "tools", "todos", "work")) else None
 
     turn = state["turn"] if state else None
-    busy = bool(turn and turn["busy"])
+    activity = ({"busy": "working", "waiting": "needs you", "idle": "waiting"}.get(live_status(data.get("session_id")))
+                or ("working" if turn and turn["busy"] else "waiting" if turn else ""))
+    busy = activity in ("working", "needs you")
     if show["session"]:
         branch, dirty = git_status(cwd)
         project = os.path.basename((workspace.get("project_dir") or cwd).rstrip("/"))
@@ -145,8 +149,9 @@ def render_statusline(raw: str) -> int:
     if show["tools"] and state:
         happened = state["now"]
         spent = prompt_cost(transcript.stem, turn["start"] if turn else None, cost.get("total_cost_usd"))
-        before = [render.turn_text(turn, spent, now),
-                  render.waiting_text(turn, data.get("prompt_cache"), now),
+        before = [render.turn_text(turn, spent, now, activity, int(now / REFRESH_INTERVAL)),
+                  render.needs_you_text(activity),
+                  render.waiting_text(turn, data.get("prompt_cache"), now) if activity == "waiting" else None,
                   render.skill_text(happened["skill"]) if busy else None]
         after = [render.failure_text(happened["failed"]), render.denied_text(happened["denied"]),
                  render.alarms_text(happened)]
@@ -188,6 +193,17 @@ def context_percent(window: dict) -> Optional[float]:
         return None
     used = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
     return 100.0 * used / size
+
+
+def live_status(session_id) -> Optional[str]:
+    """What Claude Code says the session is doing: busy (Claude works), waiting (it needs you: a permission prompt, a
+    question, a dialog) or idle (it waits for your next prompt). It keeps that in a file of its process, which it names
+    to the status line in CLAUDE_PID; None when it does not."""
+    pid = os.environ.get("CLAUDE_PID", "")
+    data = read_json(LIVE_DIR / f"{pid}.json") if pid.isdigit() and session_id else None
+    if data and data.get("sessionId") == session_id and data.get("status") in ("busy", "waiting", "idle"):
+        return data["status"]
+    return None
 
 
 def prompt_cost(key: str, start: Optional[float], total) -> Optional[float]:
@@ -558,6 +574,8 @@ def install() -> int:
     if "refreshInterval" not in installed:
         installed["refreshInterval"] = REFRESH_INTERVAL
         cfg["refresh_interval_added"] = True  # uninstall takes out an interval that install added, and no other
+    elif cfg.get("refresh_interval_added") and installed["refreshInterval"] in OLD_REFRESH_INTERVALS:
+        installed["refreshInterval"] = REFRESH_INTERVAL  # an earlier install's; an interval you set stays
     save_config(cfg)
     settings["statusLine"] = installed
     write_settings(settings)

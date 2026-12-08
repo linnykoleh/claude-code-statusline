@@ -12,6 +12,9 @@ from claude_code_statusline.usage import parse_ts
 
 DIM, BOLD, RESET = "\033[2m", "\033[1m", "\033[0m"
 RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = (f"\033[{n}m" for n in (31, 32, 33, 34, 35, 36))
+# what a session does, marked and coloured as in Claude Code Sessions (ccs)
+BRIGHT_GREEN, LIGHT_BLUE, PINK = "\033[38;5;41m", "\033[38;5;75m", "\033[1;38;5;213m"
+SPINNER = "◐◓◑◒"  # the working mark turns a quarter each update
 SEP = f"{DIM} │ {RESET}"
 BAR_CELLS = 14  # about 7 % each
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
@@ -211,26 +214,36 @@ def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float, err
     return fit([*before, *doing, *after, *done], width)
 
 
-def turn_text(turn: Optional[dict], cost: Optional[float], now: float) -> Optional[str]:
-    """◐ #12 1m 12s · $0.42 while Claude works on prompt 12, ✓ #12 52s · $0.31 when it is done: how long the prompt
-    took and what it cost."""
-    if not turn:
-        return None
-    if turn.get("busy"):
-        mark, took = c(YELLOW, "◐"), now - turn["start"]
+def turn_text(turn: Optional[dict], cost: Optional[float], now: float, activity: str,
+              frame: int = 0) -> Optional[str]:
+    """What the session does, with the prompt it is about: how long the prompt took and what it cost. Marked as in
+    Claude Code Sessions: green and turning while Claude works (◐ #12 1m 12s · $0.42), pink while it needs you
+    (◉ #12 2m 5s · $0.42), blue when it waits for your next prompt (○ #12 52s · $0.31)."""
+    if activity == "working":
+        mark = c(BRIGHT_GREEN, SPINNER[frame % len(SPINNER)])
+    elif activity == "needs you":
+        mark = c(PINK, "◉")
+    elif activity == "waiting" and turn:
+        mark = c(LIGHT_BLUE, "○")
     else:
-        mark, took = c(GREEN, "✓"), turn.get("took") or 0
-    text = f"#{turn['n']} {fmt_duration(took, seconds=True)}"
+        return None
+    if not turn:
+        return mark
+    took = turn.get("took") if activity == "waiting" else now - turn["start"]
+    text = f"#{turn['n']}" + (f" {fmt_duration(took, seconds=True)}" if took is not None else "")
     if cost is not None:
         text += f" · {fmt_usd(cost)}"
     return f"{mark} {dim(text)}"
 
 
+def needs_you_text(activity: str) -> Optional[str]:
+    """Claude waits for your answer: a permission prompt, a question, a dialog."""
+    return c(PINK, "needs you") if activity == "needs you" else None
+
+
 def waiting_text(turn: Optional[dict], cache, now: float) -> Optional[str]:
-    """While Claude waits for you: since when, and how long the prompt cache stays warm. A prompt after it went cold
-    writes the whole conversation to the cache again."""
-    if turn and turn.get("busy"):
-        return None
+    """While Claude waits for your next prompt: since when, and how long the prompt cache stays warm. A prompt after
+    it went cold writes the whole conversation to the cache again."""
     parts = []
     if turn and turn.get("end"):
         parts.append(dim(f"idle {fmt_duration(now - turn['end'])}"))
