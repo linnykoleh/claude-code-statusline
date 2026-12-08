@@ -5,7 +5,7 @@ and why.** Context and the 5-hour and weekly usage limits, the tools and subagen
 commits and pull requests, and the tokens and dollars of this session, this project and all your projects, today, this
 week and over months.
 
-[![Release](https://img.shields.io/github/v/release/linnykoleh/claude-code-statusline)](https://github.com/linnykoleh/claude-code-statusline/releases)
+[![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
