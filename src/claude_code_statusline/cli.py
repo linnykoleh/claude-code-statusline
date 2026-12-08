@@ -46,8 +46,10 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "cl
 
 SUMMARY_MAX_AGE = 300   # seconds; usage, week and burn lines
 AGENTS_MAX_AGE = 5      # seconds; agents line
-REFRESH_INTERVAL = 2    # seconds; install has Claude Code also run the status line this often, not only on prompts
-OLD_REFRESH_INTERVALS = (10,)  # what earlier versions' install added: an upgrade moves them to REFRESH_INTERVAL
+# seconds; install has Claude Code also run the status line this often, not only on its messages: the least it allows,
+# so that the working mark turns. A run takes about 0.08 s
+REFRESH_INTERVAL = 1
+OLD_REFRESH_INTERVALS = (10, 2)  # what earlier versions' install added: an upgrade moves them to REFRESH_INTERVAL
 BASE_TIMEOUT = 5        # seconds for the status line you had before
 STALE_LOCK = 120        # seconds; an older refresh lock was left by a crashed run
 SESSION_SYNC_LIMIT = 1 << 20  # bytes of new transcript read while rendering; more is read in the background
@@ -149,7 +151,8 @@ def render_statusline(raw: str) -> int:
     if show["tools"] and state:
         happened = state["now"]
         spent = prompt_cost(transcript.stem, turn["start"] if turn else None, cost.get("total_cost_usd"))
-        before = [render.turn_text(turn, spent, now, activity, int(now / REFRESH_INTERVAL)),
+        frame = next_frame(transcript.stem, now) if activity == "working" else 0
+        before = [render.turn_text(turn, spent, now, activity, frame),
                   render.needs_you_text(activity),
                   render.waiting_text(turn, data.get("prompt_cache"), now) if activity == "waiting" else None,
                   render.skill_text(happened["skill"]) if busy else None]
@@ -204,6 +207,16 @@ def live_status(session_id) -> Optional[str]:
     if data and data.get("sessionId") == session_id and data.get("status") in ("busy", "waiting", "idle"):
         return data["status"]
     return None
+
+
+def next_frame(key: str, now: float) -> int:
+    """The working mark's next step: one each update, so that it turns evenly however the updates fall in time, also
+    when they come between two ticks of the clock. Counted by the clock while the cache cannot keep it."""
+    path = CACHE_DIR / "sessions" / f"{key}.spin.json"
+    last = (read_json(path) or {}).get("frame")
+    frame = (last + 1 if isinstance(last, int) else int(now)) % len(render.SPINNER)
+    write_json(path, {"frame": frame})
+    return frame
 
 
 def prompt_cost(key: str, start: Optional[float], total) -> Optional[float]:

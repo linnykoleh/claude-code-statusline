@@ -601,6 +601,16 @@ def test_the_cost_of_a_prompt_counts_from_the_last_cost_seen_before_it(tmp_path,
     assert cli.prompt_cost(SID, 300.0, None) is None
 
 
+def test_the_working_mark_turns_a_step_each_update_however_they_fall_in_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")
+    (tmp_path / "cache" / "sessions").mkdir(parents=True)
+    now = 1_000_001.0  # the clock gives the first step: 1
+    assert [cli.next_frame(SID, now) for _ in range(6)] == [1, 2, 3, 0, 1, 2]  # also when no second passed between
+    assert cli.next_frame("other", now + 0.5) == 1  # each session turns its own mark
+    monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "gone")  # uninstalled: the clock counts
+    assert [cli.next_frame(SID, t) for t in (1_000_002.0, 1_000_003.0)] == [2, 3]
+
+
 def test_the_session_says_what_it_does_in_a_file_of_its_claude_code(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "LIVE_DIR", tmp_path)
     (tmp_path / "4242.json").write_text(json.dumps({"pid": 4242, "sessionId": SID, "status": "busy"}))
@@ -1311,9 +1321,10 @@ def test_installing_over_our_own_status_line_keeps_the_flag_and_moves_an_interva
     assert cli.main(["install"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == dict(ours, command="/bin/claude-code-statusline")
     assert json.loads(config.read_text())["refresh_interval_added"] is True
-    settings.write_text(json.dumps({"statusLine": dict(ours, refreshInterval=10)}))  # what an earlier version added
-    assert cli.main(["install"]) == 0
-    assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == cli.REFRESH_INTERVAL
+    for earlier in (10, 2):  # what earlier versions added
+        settings.write_text(json.dumps({"statusLine": dict(ours, refreshInterval=earlier)}))
+        assert cli.main(["install"]) == 0
+        assert json.loads(settings.read_text())["statusLine"]["refreshInterval"] == cli.REFRESH_INTERVAL
     assert cli.main(["uninstall"]) == 0
     assert json.loads(settings.read_text())["statusLine"] == {"type": "command", "command": "my-hud"}
 

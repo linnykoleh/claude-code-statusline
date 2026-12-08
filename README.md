@@ -122,7 +122,7 @@ Optional, in `~/.config/claude-code-statusline/config.json`:
 | `lines` | turn single lines off |
 | `base_command` | another status line command whose output goes above ours; not set unless you set it (0.1.0 kept the status line you had here and showed it above; the next install moves it to `previous_command`) |
 | `previous_command` | the status line you had before `claude-code-statusline install`; `claude-code-statusline uninstall` puts it back |
-| `refresh_interval_added` | set by `claude-code-statusline install` when it added `refreshInterval: 2` to the status line, so that Claude Code runs it every 2 seconds: the working mark turns, and what is counted in the background shows without a new prompt. An upgrade moves the 10 seconds that earlier versions added to 2; `uninstall` takes the interval out again only when this is set, and an interval you set yourself is never changed |
+| `refresh_interval_added` | set by `claude-code-statusline install` when it added `refreshInterval: 1` to the status line, so that Claude Code runs it every second, the least it allows: the working mark turns a quarter at each run, and what is counted in the background shows without a new prompt. A run takes about 0.08 s. An upgrade moves the 10 or 2 seconds that earlier versions added to 1; `uninstall` takes the interval out again only when this is set, and an interval you set yourself is never changed |
 
 Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOME` (cache, default `~/.cache`), `CLAUDE_CODE_STATUSLINE_CONFIG` (settings file), `CLAUDE_CODE_STATUSLINE_OFFLINE=1` (never download prices).
 
