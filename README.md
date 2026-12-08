@@ -27,8 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/m
 - **Your usage limits from the first second.** Bars for the context and the 5-hour and weekly limits, with when they
   reset, in every session, before its first request too.
 - **This project and all of them.** Tokens, cost, sessions and commits of this project over all its sessions; tokens and
-  cost of all your projects today, over 30 days and 6 months, and the burn rate of the current 5-hour window. The
-  numbers match [ccusage](https://github.com/ryoppippi/ccusage).
+  cost of all your projects today, over 30 days and 6 months, and the burn rate in the window of your 5-hour limit.
+  The numbers match [ccusage](https://github.com/ryoppippi/ccusage).
 - **What Claude does now.** The running tools and subagents, the current todo, failed and refused tool calls, API
   errors, and hooks and MCP servers that failed.
 - **Your work.** Lines changed, commits today and this week in all your repositories, and the branch's pull request
@@ -217,7 +217,7 @@ the lines under it count all your sessions in every project.
 | `Today 21M tok · $36 (1.5× avg)` | the tokens and cost of all sessions today, and how today compares with your average day over the last 30 days |
 | `Last 30 days 516M tok · $723`, `Last 6 months 3B tok · $4.2k` | the same over the last 30 days and the last 6 months |
 | `This week: 9 commits · 3 repos · $59` | your commits since Monday, in how many repositories, and the cost since Monday |
-| `Burn $11/h → ~$59 by 13:00` | the cost per hour in the current 5-hour usage window, and where it will end up when the window closes at 13:00 |
+| `Burn $11/h → ~$59 by 13:00` | the cost per hour in the current window of your 5-hour limit, the one the `5h` bar counts, and where it will end up when that window resets at 13:00. Without a Pro or Max plan there is no limit, and the window is guessed as `ccusage blocks --active` guesses it, from the full hour |
 
 ### What a prompt costs
 
@@ -246,7 +246,7 @@ effort cyan, what the session does green, pink or blue, running tools and agents
 red, a failed call's `✗` red, a cache about to go cold or cold yellow, and the context and usage limit bars and their
 percentages by how full they are.
 
-**Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily` and `ccusage blocks --active`.
+**Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily`. The burn rate matches `ccusage blocks --active` only without a Pro or Max plan: ccusage starts its 5-hour blocks at a full hour, while Claude's limit starts its window at your first request, so the two can end up to an hour apart.
 
 **Commits** are counted in every git repo where you ran Claude Code in the last 30 days, with each repo's `user.email` as the author. Add folders with `repo_dirs` to count other repos too.
 

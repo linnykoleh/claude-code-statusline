@@ -18,7 +18,8 @@ REPO_LOOKBACK_DAYS = 30   # repos where you ran Claude in this many days are che
 
 
 def summarize(projects_dir: Path, cache_dir: Path, prices: Prices, now: Optional[float] = None,
-              repo_dirs: Optional[List[str]] = None) -> dict:
+              repo_dirs: Optional[List[str]] = None, limit_resets: Optional[float] = None) -> dict:
+    """The numbers of all projects; limit_resets is when the 5-hour limit's window ends, if Claude Code told it."""
     now = time.time() if now is None else now
     files = scan(projects_dir, cache_dir, now)
     days = daily_tokens(files)
@@ -46,7 +47,7 @@ def summarize(projects_dir: Path, cache_dir: Path, prices: Prices, now: Optional
         "last_30_days": period(today - timedelta(days=29)),
         "last_6_months": period(months_ago(today, 6)),
         "week": period(monday),
-        "burn": burn_rate(files, prices, now),
+        "burn": burn_rate(files, prices, now, limit_resets),
         "commits_today": count_commits(repos, datetime.combine(today, datetime.min.time())),
         "commits_week": count_commits(repos, datetime.combine(monday, datetime.min.time())),
         "projects": project_totals(files, projects_dir, prices, now),
@@ -99,20 +100,15 @@ def months_ago(d: date, months: int) -> date:
     return date(y, m, 28)
 
 
-def burn_rate(files: Dict[str, dict], prices: Prices, now: float) -> Optional[dict]:
-    """Cost rate of the current 5-hour block and where it will end up, like `ccusage blocks --active`.
+def burn_rate(files: Dict[str, dict], prices: Prices, now: float, resets_at: Optional[float] = None) -> Optional[dict]:
+    """Cost rate of the current 5-hour window and where it will end up when the window closes.
 
-    A block starts at the full hour of its first response and lasts 5 hours; a new block starts
-    when a response falls outside it or after 5 hours of silence.
+    The window is that of Claude's 5-hour limit, the 5h bar's: it ends at resets_at, which Claude Code reports, and
+    began 5 hours before. Without the limit (no Pro or Max plan) the window is guessed as ccusage does.
     """
-    block_start = last = None
-    block: List[tuple] = []
-    for ts, model, counts in recent_responses(files, now - 2 * BLOCK_SECONDS):
-        if block_start is None or ts >= block_start + BLOCK_SECONDS or ts - last >= BLOCK_SECONDS:
-            block_start, block = ts - ts % 3600, []
-        block.append((ts, model, counts))
-        last = ts
-    if not block or now >= block_start + BLOCK_SECONDS or now - last >= BLOCK_SECONDS:
+    block, end = ((recent_responses(files, resets_at - BLOCK_SECONDS), resets_at) if resets_at
+                  else guessed_block(files, now))
+    if not block or now >= end:
         return None
     tokens: Tokens = {}
     for _, model, counts in block:
@@ -122,8 +118,23 @@ def burn_rate(files: Dict[str, dict], prices: Prices, now: float) -> Optional[di
     if cost is None or elapsed < 60:
         return None
     per_hour = cost / elapsed * 3600
-    end = block_start + BLOCK_SECONDS
     return {"per_hour": per_hour, "projected": cost + per_hour * max(0.0, end - now) / 3600, "ends": end}
+
+
+def guessed_block(files: Dict[str, dict], now: float) -> Tuple[list, float]:
+    """The responses of the active 5-hour block and when it ends, as `ccusage blocks --active` finds them: a block
+    starts at the full hour of its first response and lasts 5 hours; a new block starts when a response falls outside
+    it or after 5 hours of silence."""
+    start = last = None
+    block: list = []
+    for ts, model, counts in recent_responses(files, now - 2 * BLOCK_SECONDS):
+        if start is None or ts >= start + BLOCK_SECONDS or ts - last >= BLOCK_SECONDS:
+            start, block = ts - ts % 3600, []
+        block.append((ts, model, counts))
+        last = ts
+    if not block or now - last >= BLOCK_SECONDS:
+        return [], now
+    return block, start + BLOCK_SECONDS
 
 
 def recent_repos(files: Dict[str, dict], now: float) -> List[str]:

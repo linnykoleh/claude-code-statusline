@@ -149,8 +149,8 @@ def render_statusline(raw: str) -> int:
                                 turn_effort=state["now"]["effort"] if busy else "",
                                 fast=data.get("fast_mode") is True,
                                 thinking=(data.get("thinking") or {}).get("enabled") is not False))
+    limits = known_limits(data.get("rate_limits"), now)  # also with the bars off: the burn line takes its window
     if show["context"]:
-        limits = known_limits(data.get("rate_limits"), now)
         add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
     agents = cached_agents(transcript) if show["agents"] and transcript else None
     # the working mark turns while Claude works, and the subagents' while one runs, also when the session waits
@@ -449,7 +449,9 @@ def remove_cache() -> None:
 def refresh_summary() -> None:
     prune(CACHE_DIR / "sessions", CACHE_DIR / "agents")
     cfg = load_config()
-    summary = summarize(PROJECTS_DIR, CACHE_DIR, load_prices(CACHE_DIR), repo_dirs=cfg.get("repo_dirs"))
+    five_hour = (read_json(CACHE_DIR / "limits" / "rate_limits.json") or {}).get("five_hour") or {}
+    summary = summarize(PROJECTS_DIR, CACHE_DIR, load_prices(CACHE_DIR), repo_dirs=cfg.get("repo_dirs"),
+                        limit_resets=five_hour.get("resets_at"))
     write_summary(CACHE_DIR / "summary.json", summary)
 
 

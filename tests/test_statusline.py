@@ -146,7 +146,7 @@ def test_each_project_you_worked_in_lately_has_its_totals(tmp_path, monkeypatch)
     assert mine["since"] == date.fromtimestamp(now - 3 * 86400).isoformat()
 
 
-def test_burn_rate_follows_the_five_hour_block():
+def test_burn_rate_without_a_limit_guesses_the_block_as_ccusage():
     start = 1_800_000_000 - 1_800_000_000 % 3600  # a full hour
     files = {"f": {"recent": [[start + 600, "claude-opus-5-5", [0, 0, 0, 0, 0]],
                               [start + 4200, "claude-opus-5-5", [0, 1000, 0, 0, 0]]]}}
@@ -155,6 +155,20 @@ def test_burn_rate_follows_the_five_hour_block():
     assert b["per_hour"] == pytest.approx(1000 * 2e-5)  # one hour between first and last response
     # after 5 hours of silence there is no active block
     assert burn_rate(files, PRICES, now=start + 4200 + 5 * 3600) is None
+
+
+def test_burn_rate_keeps_to_the_window_of_the_five_hour_limit():
+    hour = 1_800_000_000 - 1_800_000_000 % 3600
+    resets = hour + 5 * 3600 + 3000  # the 5h bar resets at 13:50, so the window began at 08:50, not at 08:00
+    files = {"f": {"recent": [[hour + 2000, "claude-opus-5-5", [0, 5000, 0, 0, 0]],  # 08:33, the window before
+                              [hour + 3599, "claude-opus-5-5", [0, 0, 0, 0, 0]],
+                              [hour + 7199, "claude-opus-5-5", [0, 1000, 0, 0, 0]]]}}
+    b = burn_rate(files, PRICES, now=hour + 4 * 3600, resets_at=resets)
+    assert b["ends"] == resets  # not 13:00, where a block from the full hour would end
+    assert b["per_hour"] == pytest.approx(1000 * 2e-5)  # 08:33 is left out
+    assert b["projected"] == pytest.approx(1000 * 2e-5 * (1 + (resets - hour - 4 * 3600) / 3600))
+    # once the window has reset nothing burns in the next until a request brings its limit
+    assert burn_rate(files, PRICES, now=resets, resets_at=resets) is None
 
 
 def test_months_ago_clamps_the_day():
@@ -1442,6 +1456,18 @@ def test_install_leaves_the_counting_to_the_background_when_a_summary_exists(cla
     assert cli.main(["install"]) == 0
     assert spawned == [("refresh",)] and counted == []  # as before: the numbers it shows are old, but there
     assert "Counting" not in capsys.readouterr().out
+
+
+def test_the_burn_line_gets_the_window_of_the_five_hour_limit(claude_home, monkeypatch, capsys):
+    (claude_home / "cache").mkdir()
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"context": False}}))  # the bars off
+    limits = {"five_hour": {"used_percentage": 79, "resets_at": 1_796_730_600}}
+    cli.render_statusline(json.dumps({"rate_limits": limits}))
+    capsys.readouterr()
+    asked = []
+    monkeypatch.setattr(cli, "summarize", lambda *args, **kwargs: asked.append(kwargs) or {"generated": 1})
+    cli.refresh_summary()
+    assert asked[0]["limit_resets"] == 1_796_730_600  # the refresh in the background has no stdin: the cache tells it
 
 
 def test_install_is_done_even_when_counting_the_usage_fails(claude_home, monkeypatch, capsys):
