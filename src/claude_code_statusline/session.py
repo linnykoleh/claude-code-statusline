@@ -1,5 +1,5 @@
 """What the current session is doing, from its transcript: the tools it runs and has run, its todo list, the name it
-got with /rename, the tokens it used, how fast its last response was written, the files it changed, its permission mode,
+got with /rename, the tokens it used, how fast its last response was written, the files it changed,
 and the prompt it works on: since when, and what went wrong in it.
 
 A transcript only grows, so it is read from where the previous read stopped; the state of each session is kept in the
@@ -33,7 +33,7 @@ NOT_PROMPTS = ("<command-", "<local-command-", "<task-notification", "<system-re
 def new_state() -> dict:
     return {"version": STATE_VERSION, "offset": 0, "running": {}, "counts": {}, "todos": [], "task_ids": {},
             "creating": {}, "title": "", "tokens": [0, 0, 0, 0], "seen": [], "prev_ts": None, "last": None,
-            "turn": None, "errors": {}, "files": [], "mode": "", "mcp_ok": [], "now": new_turn()}
+            "turn": None, "errors": {}, "files": [], "mcp_ok": [], "now": new_turn()}
 
 
 def new_turn() -> dict:
@@ -104,8 +104,6 @@ def apply(state: dict, line: bytes, session_id: str) -> None:
             system(state, rec)
         elif kind == "attachment" and isinstance(rec.get("attachment"), dict):
             attachment(state, rec["attachment"])
-        elif kind == "permission-mode" and isinstance(rec.get("permissionMode"), str):
-            state["mode"] = rec["permissionMode"]
     except Exception:  # a record of a shape we do not know is skipped; the status line must keep working
         return
     finally:
@@ -215,8 +213,6 @@ def user(state: dict, rec: dict) -> None:
         state["turn"]["busy"] = True  # an agent's message or a task notification: Claude works on the prompt again
     elif rec.get("interruptedMessageId") or text_of(content).startswith(INTERRUPTED):
         end_turn(state, ts)
-    if isinstance(rec.get("permissionMode"), str):
-        state["mode"] = rec["permissionMode"]
     denied = rec.get("toolDenialKind")
     if isinstance(denied, str) and denied:
         state["now"]["denied"][denied] = state["now"]["denied"].get(denied, 0) + 1

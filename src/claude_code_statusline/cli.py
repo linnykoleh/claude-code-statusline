@@ -145,7 +145,7 @@ def render_statusline(raw: str) -> int:
     if show["tools"] and state:
         happened = state["now"]
         spent = prompt_cost(transcript.stem, turn["start"] if turn else None, cost.get("total_cost_usd"))
-        before = [render.mode_text(state["mode"]), render.turn_text(turn, spent, now),
+        before = [render.turn_text(turn, spent, now),
                   render.waiting_text(turn, data.get("prompt_cache"), now),
                   render.skill_text(happened["skill"]) if busy else None]
         after = [render.failure_text(happened["failed"]), render.denied_text(happened["denied"]),

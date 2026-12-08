@@ -16,9 +16,6 @@ SEP = f"{DIM} │ {RESET}"
 BAR_CELLS = 14  # about 7 % each
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
 TITLE_LEN = 24  # the first line is the widest: a longer session name would push the time and cost off a 17" screen
-# permission modes worth a word; auto and default are what you normally work in
-MODES = {"plan": (CYAN, "plan mode"), "acceptEdits": (MAGENTA, "accept edits"),
-         "bypassPermissions": (RED, "bypass permissions"), "dontAsk": (YELLOW, "don't ask")}
 DENIALS = {"automode-blocked": "auto-blocked", "user-rejected": "rejected", "permission-rule": "blocked by rule"}
 REVIEW = {"approved": GREEN, "changes_requested": RED}  # pending and draft stay dim
 
@@ -197,7 +194,7 @@ def context_line(percent: Optional[float], five_hour: Optional[dict], seven_day:
 def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float, errors: Optional[Dict[str, int]] = None,
                before: List[Optional[str]] = (), after: List[Optional[str]] = (),
                width: Optional[int] = None) -> Optional[str]:
-    """What the session does: what comes before (the mode, the prompt's turn, the skill), the (at most two) tools
+    """What the session does: what comes before (the prompt's turn, the skill), the (at most two) tools
     running now, what comes after (what went wrong), then the four tools used most, with how many of their calls
     failed. Whatever does not fit the width goes, from the end."""
     def recent(t: dict) -> bool:
@@ -212,14 +209,6 @@ def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float, err
     done = [f"{c(GREEN, '✓')} {c(CYAN, tool_name(name))} {dim(f'×{n}')}"
             + (f" {dim(f'({errors[name]}')}{c(RED, '✗')}{dim(')')}" if errors.get(name) else "") for name, n in top]
     return fit([*before, *doing, *after, *done], width)
-
-
-def mode_text(mode: str) -> Optional[str]:
-    """The permission mode, when it is not the one you normally work in."""
-    if not mode or mode in ("auto", "default"):
-        return None
-    color, label = MODES.get(mode, (YELLOW, printable(mode)))
-    return c(color, label)
 
 
 def turn_text(turn: Optional[dict], cost: Optional[float], now: float) -> Optional[str]:

@@ -286,16 +286,14 @@ def test_session_counts_the_files_it_changed(tmp_path):
     assert session.read(t, SID)["files"] == ["/x/refund.py", "/x/retry.py"]
 
 
-def test_session_knows_the_skill_effort_and_permission_mode(tmp_path):
+def test_session_knows_the_skill_and_effort(tmp_path):
     base = 1_000_000.0
-    records = [{"type": "permission-mode", "permissionMode": "plan", "sessionId": SID}, prompt(base, n=1),
-               tool_use("t1", "Skill", base + 1, skill="superpowers:test-driven-development")]
+    records = [prompt(base, n=1), tool_use("t1", "Skill", base + 1, skill="superpowers:test-driven-development")]
     s = session.read(write_jsonl(tmp_path / f"{SID}.jsonl", records), SID)
-    assert (s["mode"], s["now"]["skill"]) == ("plan", "superpowers:test-driven-development")
-    records += [answer(base + 2, stop="tool_use", perTurnEffort="max", attributionSkill="deep-research"),
-                {"type": "permission-mode", "permissionMode": "acceptEdits", "sessionId": SID}]
+    assert s["now"]["skill"] == "superpowers:test-driven-development"
+    records += [answer(base + 2, stop="tool_use", perTurnEffort="max", attributionSkill="deep-research")]
     s = session.read(write_jsonl(tmp_path / f"{SID}.jsonl", records), SID)
-    assert (s["mode"], s["now"]["skill"], s["now"]["effort"]) == ("acceptEdits", "deep-research", "max")
+    assert (s["now"]["skill"], s["now"]["effort"]) == ("deep-research", "max")
 
 
 def test_session_reports_an_mcp_server_that_dropped_not_one_that_never_connected(tmp_path):
@@ -509,7 +507,7 @@ def test_tools_line_tells_the_turn_and_what_went_wrong_before_the_counts():
     busy = {"n": 12, "start": now - 72, "busy": True, "end": None, "took": None}
     running = {"t1": {"name": "Bash", "target": "pytest -q", "start": iso(now - 3)}}
     counts, errors = {"Read": 6, "Bash": 12, "Grep": 2, "Edit": 5}, {"Bash": 2}
-    before = [render.mode_text("plan"), render.turn_text(busy, 0.42, now), render.waiting_text(busy, {}, now),
+    before = [render.turn_text(busy, 0.42, now), render.waiting_text(busy, {}, now),
               render.skill_text("superpowers:test-driven-development")]
     happened = {"failed": {"name": "Bash", "target": "npm test"}, "denied": {"automode-blocked": 1},
                 "api": {"n": 2, "status": "429"}, "hooks": ["Stop"], "mcp": ["claude.ai Jira"]}
@@ -517,17 +515,16 @@ def test_tools_line_tells_the_turn_and_what_went_wrong_before_the_counts():
              render.alarms_text(happened)]
     line = render.tools_line(running, counts, now, errors, before, after)
     assert plain(line) == (
-        "plan mode │ ◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
+        "◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
         " │ ⊘ 1 auto-blocked │ ⚠ API 429 ×2 · hook ✗ Stop · MCP ✗ claude.ai Jira │ ✓ Bash ×12 (2✗) │ ✓ Read ×6"
         " │ ✓ Edit ×5 │ ✓ Grep ×2")
     assert style(line, "✗ Bash") == {("31",), ("36",)} and style(line, "(2") == DIMMED
     assert style(line, "#12 1m 12s · $0.42") == style(line, "1 auto-blocked") == DIMMED  # numbers stay dim
     # what does not fit the terminal goes, from the end: the counts first
-    narrow = plain(render.tools_line(running, counts, now, errors, before, after, width=110))
-    assert narrow == "plan mode │ ◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
+    narrow = plain(render.tools_line(running, counts, now, errors, before, after, width=98))
+    assert narrow == "◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
     assert plain(render.tools_line({}, counts, now, None, [render.turn_text(busy, None, now)], [], width=10)) == (
         "◐ #12 1m 12s")  # the first part stays, however narrow
-    assert render.mode_text("auto") is render.mode_text("default") is render.mode_text("") is None
 
 
 def test_while_claude_waits_the_line_tells_since_when_and_how_long_the_cache_stays_warm():
@@ -633,7 +630,7 @@ def test_escape_sequences_in_transcripts_folders_and_branches_are_shown_not_run(
         render.agents_line({"running": 1, "done": 0, "types": [[hostile, 1]], "tokens": 1, "cost": 1.0,
                             "active": [{"type": hostile, "description": hostile, "start": now}]}, now),
         render.todos_line([{"content": hostile, "status": "in_progress"}]),
-        render.model_tag(hostile, hostile, hostile + "2"), render.skill_text(hostile), render.mode_text(hostile),
+        render.model_tag(hostile, hostile, hostile + "2"), render.skill_text(hostile),
         render.failure_text({"name": hostile, "target": hostile}), render.denied_text({hostile: 1}),
         render.alarms_text({"api": {"n": 2, "status": hostile}, "hooks": [hostile], "mcp": [hostile]}),
         render.pr_text({"number": 1, "url": hostile, "review_state": hostile}),
