@@ -221,7 +221,7 @@ the lines under it count all your sessions in every project.
 
 ### What a prompt costs
 
-The dollars next to a prompt (`○ #19 1m 38s · $1.28`) are what that prompt cost: the session's cost now, less its cost
+The dollars next to a prompt (`○ #19 1m 38s · $1.19`) are what that prompt cost: the session's cost now, less its cost
 before you sent the prompt. Most of it is rarely Claude's answer itself. Each time Claude takes a step with a tool, it
 calls the API again and sends the whole conversation with it. One real prompt of 1 minute 38 seconds:
 
