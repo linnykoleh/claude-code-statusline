@@ -904,6 +904,15 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
     assert shown[0].startswith("All projects ─") and shown[1].startswith("\u2800 Today ")  # the title says what it is,
     # and nothing above it to keep apart
 
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"all_projects": False}}))
+    _, shown = render()
+    assert shown[-2].startswith("Project ") and "2B tok · $868" in shown[-1]  # one key hides the whole
+    assert not any("All projects" in line or "Today" in line or "This week" in line for line in shown)  # section
+
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"project": False, "all_projects": False}}))
+    _, shown = render()
+    assert shown[-1] == "+12 −3 │ 1 commit today"  # both off: the session's lines end it, with no gap after them
+
 
 def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):
     def slow_status(cmd, **kwargs):

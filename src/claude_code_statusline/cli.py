@@ -182,7 +182,8 @@ def render_statusline(raw: str) -> int:
                 ("All projects", [render.INDENT + line for name, draw in (("usage", render.usage_line),
                                                                           ("week", render.week_line),
                                                                           ("burn", render.burn_line))
-                                  if summary and show[name] for line in [draw(summary)] if line])]
+                                  if summary and show["all_projects"] and show[name]
+                                  for line in [draw(summary)] if line])]
     rows = "\n".join(lines + [line for _, part in sections for line in part]).split("\n")
     width = min(max(map(render.visible_len, rows)), line_width() or 1000)
     gap = bool(lines)  # a blank row between the session's lines and the numbers of many sessions

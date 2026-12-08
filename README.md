@@ -180,8 +180,8 @@ Shown for the projects you worked in during the last 30 days. It is counted in t
 
 ### All your projects
 
-**All projects** (`usage`, `week`, `burn`): `All projects ───` and the lines under it count all your sessions in every
-project.
+**All projects** (`all_projects` for the whole section; `usage`, `week`, `burn` for its lines): `All projects ───` and
+the lines under it count all your sessions in every project.
 
 | Part | Means |
 |---|---|
@@ -227,7 +227,7 @@ Optional, in `~/.config/claude-code-statusline/config.json`:
   "issue_url": "https://tracker.example.com/browse/{key}",
   "repo_dirs": ["~/code", "~/work"],
   "lines": { "session": true, "context": true, "tools": true, "agents": true, "todos": true,
-             "work": true, "project": true, "usage": true, "week": true, "burn": false }
+             "work": true, "project": true, "all_projects": true, "usage": true, "week": true, "burn": false }
 }
 ```
 
@@ -235,7 +235,7 @@ Optional, in `~/.config/claude-code-statusline/config.json`:
 |---|---|
 | `issue_url` | link for the issue key; `{key}` is replaced with it. Without it the key is plain text |
 | `repo_dirs` | also count commits in every repo under these folders (up to 3 levels deep) |
-| `lines` | turn single lines off |
+| `lines` | turn lines off; all are on unless set to `false`. `project` hides the project's section, `all_projects` the whole section of all projects, `usage`, `week` and `burn` single lines of it |
 | `base_command` | another status line command whose output goes above ours; not set unless you set it (0.1.0 kept the status line you had here and showed it above; the next install moves it to `previous_command`) |
 | `previous_command` | the status line you had before `claude-code-statusline install`; `claude-code-statusline uninstall` puts it back |
 | `refresh_interval_added` | set by `claude-code-statusline install` when it added `refreshInterval: 1` to the status line, so that Claude Code runs it every second, the least it allows: the working mark turns a quarter at each run, and what is counted in the background shows without a new prompt. A run takes about 0.08 s. An upgrade moves the 10 or 2 seconds that earlier versions added to 1; `uninstall` takes the interval out again only when this is set, and an interval you set yourself is never changed |
