@@ -81,19 +81,20 @@ and `~/.cache/claude-code-statusline`. The environment variables change likewise
 
 | Line | Shows |
 |---|---|
-| session | the model · the project and its git branch, `*` when there are changes not yet committed (the issue key in the branch, `PAY-512`, is a link if `issue_url` is set) · the session's name from `/rename` · how long the session has run · its cost so far · how fast its last response was written, for two minutes after it |
-| context | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %, when Claude Code is about to compact · your 5-hour and weekly usage limits and when they reset (Pro and Max plans; Claude Code sends them), shown from the start of a session |
-| tools | the tools running now and what they work on (`◐ Edit: refund.py`), then the four the session used most (`✓ Read ×6`) |
+| session | the model and its effort (`[Opus 5.5 xhigh]`; `max·turn` when a skill or ultrathink raised it for the prompt, `fast` in fast mode, `no think` with thinking off) · the project and its git branch, `*` when there are changes not yet committed (the issue key in the branch, `PAY-512`, is a link if `issue_url` is set) · the session's name, from `/rename` or the one Claude made up · how long the session has run · its cost so far · how fast its last response was written, for two minutes after it |
+| context | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %. Since Claude Code 2.1.336 the percentage is of the room before it compacts the conversation, or of the whole window when auto-compact is off · your 5-hour and weekly usage limits and when they reset (Pro and Max plans; Claude Code sends them), shown from the start of a session |
+| tools | the permission mode, when it is not auto or default (`plan mode`) · the prompt Claude works on: its number, for how long and what it has cost (`◐ #12 1m 12s · $0.42`), and when it is done, how long Claude has waited for you and how long the prompt cache stays warm (`✓ #12 52s · $0.31 │ idle 3m · cache 2m`; `cache cold, next prompt +450k tok` once it has gone cold) · the skill at work (`◐ skill tdd`) · the tools running now and what they work on (`◐ Edit: refund.py`) · what went wrong in the prompt: the last tool call that failed (`✗ Bash: npm test`), calls refused by the auto mode, by you or by a rule (`⊘ 1 auto-blocked`), API errors, failing hooks and MCP servers that dropped (`⚠ API 429 ×2 · hook ✗ Stop`) · the four tools the session used most, with their failed calls (`✓ Bash ×12 (2✗)`). What does not fit the terminal is left out, from the end |
 | agents | the session's subagents: the one running now, what it does and for how long, how many are done, their types, tokens and cost. Shown once the session has used one |
 | todos | the todo Claude is working on and how many of the list are done |
-| work | lines Claude added and removed in this session · your commits today · the session's tokens: input, output and prompt cache |
+| work | lines Claude added and removed in this session, and in how many files · your commits today · the branch's pull request or merge request and its review state, a link (`PR #12 approved`) · the session's tokens: input, output and prompt cache |
 | usage | tokens and cost today, compared with your average day over the last 30 days, then the last 30 days and the last 6 months |
 | week | your commits since Monday, in how many repos, and the cost since Monday |
 | burn | cost per hour in the current 5-hour usage window and where it will end up when the window closes |
 
 Colours: numbers are as dim as their labels, but for the session's time and cost on the first line, which are in your
 terminal's own colour. Colour marks what to look at: running tools and agents yellow, lines added green and removed
-red, and the context and usage limit bars and their percentages by how full they are.
+red, a failed call's `✗` red, a cache about to go cold or cold yellow, and the context and usage limit bars and their
+percentages by how full they are.
 
 **Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily` and `ccusage blocks --active`.
 

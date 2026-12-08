@@ -1,5 +1,6 @@
 """What the current session is doing, from its transcript: the tools it runs and has run, its todo list, the name it
-got with /rename, the tokens it used, and how fast its last response was written.
+got with /rename, the tokens it used, how fast its last response was written, the files it changed, its permission mode,
+and the prompt it works on: since when, and what went wrong in it.
 
 A transcript only grows, so it is read from where the previous read stopped; the state of each session is kept in the
 cache folder.
@@ -15,19 +16,31 @@ from typing import Optional
 
 from claude_code_statusline.usage import parse_ts, tokens_of
 
-STATE_VERSION = 3
+STATE_VERSION = 4
 CHUNK = 4 << 20  # bytes read at a time
 SEEN_KEEP = 64  # recent responses remembered across reads: one response is often logged in several records
 TARGET_LEN = 40
+FILES_KEEP = 1000  # files changed that a session remembers; past that the count stops growing
 SPEED_FRESH = 120  # seconds after its last response that a session's output speed is still shown
 CREATED = re.compile(r"^Task #(\S+) created successfully")
 # shown on the agents and todos lines instead
 NOT_TOOLS = {"Task", "Agent", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"}
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+INTERRUPTED = "[Request interrupted by user"
+NOT_PROMPTS = ("<command-", "<local-command-", "<task-notification", "<system-reminder", INTERRUPTED)
 
 
 def new_state() -> dict:
     return {"version": STATE_VERSION, "offset": 0, "running": {}, "counts": {}, "todos": [], "task_ids": {},
-            "creating": {}, "title": "", "tokens": [0, 0, 0, 0], "seen": [], "prev_ts": None, "last": None}
+            "creating": {}, "title": "", "tokens": [0, 0, 0, 0], "seen": [], "prev_ts": None, "last": None,
+            "turn": None, "errors": {}, "files": [], "mode": "", "mcp_ok": [], "now": new_turn()}
+
+
+def new_turn() -> dict:
+    """What went on while Claude worked on the latest prompt, kept until the next one: the last tool that failed, the
+    tool calls that were refused by kind, API errors, failing hooks, MCP servers that dropped, the skill at work and
+    the effort the turn ran at."""
+    return {"failed": None, "denied": {}, "api": None, "hooks": [], "mcp": [], "skill": "", "effort": ""}
 
 
 def read(transcript: Path, session_id: str, state: Optional[dict] = None) -> dict:
@@ -87,6 +100,12 @@ def apply(state: dict, line: bytes, session_id: str) -> None:
             assistant(state, rec)
         elif kind == "user":
             user(state, rec)
+        elif kind == "system":
+            system(state, rec)
+        elif kind == "attachment" and isinstance(rec.get("attachment"), dict):
+            attachment(state, rec["attachment"])
+        elif kind == "permission-mode" and isinstance(rec.get("permissionMode"), str):
+            state["mode"] = rec["permissionMode"]
     except Exception:  # a record of a shape we do not know is skipped; the status line must keep working
         return
     finally:
@@ -112,6 +131,18 @@ def assistant(state: dict, rec: dict) -> None:
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict) and block.get("type") == "tool_use":
             tool_use(state, block, rec.get("timestamp"))
+    now = state["now"]
+    if rec.get("isApiErrorMessage"):
+        status = rec.get("apiErrorStatus") or rec.get("error") or "error"
+        now["api"] = {"n": (now["api"] or {}).get("n", 0) + 1, "status": str(status)}
+    for field, name in (("perTurnEffort", "effort"), ("attributionSkill", "skill")):
+        if isinstance(rec.get(field), str) and rec[field]:
+            now[name] = rec[field]
+    stop = msg.get("stop_reason")
+    if stop == "end_turn":
+        end_turn(state, parse_ts(rec.get("timestamp")))
+    elif stop == "tool_use" and state["turn"]:
+        state["turn"]["busy"] = True  # still at work, also on a turn whose start was not recognised
 
 
 def timed(state: dict, key: str, ts: Optional[float], out: int) -> None:
@@ -147,6 +178,11 @@ def tool_use(state: dict, block: dict, ts: Optional[str]) -> None:
             todo["active"] = inp.get("activeForm") or todo["active"]
     elif name not in NOT_TOOLS and tool_id:
         state["running"][tool_id] = {"name": name, "target": target(name, inp), "start": ts}
+        path = inp.get("file_path") or inp.get("notebook_path")
+        if name in EDIT_TOOLS and isinstance(path, str) and path:
+            state["running"][tool_id]["file"] = path
+        if name == "Skill" and isinstance(inp.get("skill"), str):
+            state["now"]["skill"] = inp["skill"]
 
 
 def task_index(state: dict, task_id) -> Optional[int]:
@@ -167,11 +203,35 @@ def task_index(state: dict, task_id) -> Optional[int]:
 
 def user(state: dict, rec: dict) -> None:
     content = (rec.get("message") or {}).get("content")
+    ts = parse_ts(rec.get("timestamp")) if isinstance(rec.get("timestamp"), str) else None
+    starter = turn_starter(rec, content)
+    if starter == "human" and ts is not None:
+        turn, pos = state["turn"], rec.get("turnPosition")
+        n = pos.get("promptIndex") if isinstance(pos, dict) else None
+        n = n if isinstance(n, int) else (turn["n"] + 1 if turn else 1)
+        state["turn"] = {"n": n, "start": ts, "busy": True, "end": None, "took": None}
+        state["now"] = new_turn()
+    elif starter and state["turn"]:
+        state["turn"]["busy"] = True  # an agent's message or a task notification: Claude works on the prompt again
+    elif rec.get("interruptedMessageId") or text_of(content).startswith(INTERRUPTED):
+        end_turn(state, ts)
+    if isinstance(rec.get("permissionMode"), str):
+        state["mode"] = rec["permissionMode"]
+    denied = rec.get("toolDenialKind")
+    if isinstance(denied, str) and denied:
+        state["now"]["denied"][denied] = state["now"]["denied"].get(denied, 0) + 1
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict) and block.get("type") == "tool_result":
             done = state["running"].pop(block.get("tool_use_id"), None)
             if done:
-                state["counts"][done["name"]] = state["counts"].get(done["name"], 0) + 1
+                name = done["name"]
+                state["counts"][name] = state["counts"].get(name, 0) + 1
+                if block.get("is_error"):
+                    state["errors"][name] = state["errors"].get(name, 0) + 1
+                    if not denied:  # a refused call is shown as refused, not as failed
+                        state["now"]["failed"] = {"name": name, "target": done.get("target") or ""}
+                elif done.get("file") and done["file"] not in state["files"] and len(state["files"]) < FILES_KEEP:
+                    state["files"].append(done["file"])
             created = state["creating"].pop(block.get("tool_use_id"), None)
             if created is not None:
                 m = CREATED.match(result_text(block))
@@ -179,6 +239,81 @@ def user(state: dict, rec: dict) -> None:
                     state["todos"][created]["status"] = "deleted"  # the task was not created
                 elif m:
                     state["task_ids"][m.group(1)] = created
+
+
+def turn_starter(rec: dict, content) -> Optional[str]:
+    """Who began a turn with this user record: "human" for a prompt, another kind for an agent's message or a task
+    notification, None when it begins none (a tool result, text Claude Code adds). Newer Claude Code marks the records
+    that begin a turn; in older ones a prompt is text the user wrote."""
+    if rec.get("isMeta") or rec.get("isCompactSummary"):
+        return None
+    origin = rec.get("origin")
+    kind = origin.get("kind") if isinstance(origin, dict) else rec.get("turnOrigin")
+    if isinstance(kind, str) and kind:
+        return kind
+    if "promptId" in rec:  # a Claude Code that marks them, and this record is not marked
+        return None
+    if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+        return None
+    text = text_of(content).lstrip()
+    return "human" if text and not text.startswith(NOT_PROMPTS) else None
+
+
+def text_of(content) -> str:
+    if isinstance(content, list):
+        return "".join(b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return content if isinstance(content, str) else ""
+
+
+def end_turn(state: dict, ts: Optional[float], took: Optional[float] = None) -> None:
+    """Claude is done with the prompt and waits for you."""
+    turn = state["turn"]
+    if not turn or ts is None:
+        return
+    turn["busy"], turn["end"] = False, ts
+    turn["took"] = took if took is not None else max(0.0, ts - turn["start"])
+
+
+def system(state: dict, rec: dict) -> None:
+    sub = rec.get("subtype")
+    if sub == "turn_duration" and isinstance(rec.get("durationMs"), (int, float)):
+        # the time since the prompt, waits for background agents included, as Claude Code itself counts it
+        end_turn(state, parse_ts(rec.get("timestamp")), rec["durationMs"] / 1000)
+    elif sub == "stop_hook_summary" and rec.get("hookErrors"):
+        hook_failed(state, "Stop")
+
+
+def attachment(state: dict, a: dict) -> None:
+    kind = a.get("type")
+    if kind in ("hook_non_blocking_error", "hook_blocking_error"):
+        hook_failed(state, a.get("hookEvent") if isinstance(a.get("hookEvent"), str) else "hook")
+    elif kind == "deferred_tools_delta":
+        mcp_servers(state, a)
+
+
+def hook_failed(state: dict, event: str) -> None:
+    if event not in state["now"]["hooks"]:
+        state["now"]["hooks"].append(event)
+
+
+def mcp_servers(state: dict, a: dict) -> None:
+    """An MCP server that dropped: one whose tools came in during the session and that then failed. Servers that fail
+    to connect from the start fail in every session, and would be shown all the time."""
+    ok = state["mcp_ok"]
+    for name in a.get("addedNames") or []:
+        if isinstance(name, str) and name.startswith("mcp__"):
+            server = name.split("__")[1]
+            if server not in ok:
+                ok.append(server)
+    for failed in a.get("failedMcpServers") or []:
+        name = failed.get("name") if isinstance(failed, dict) else failed
+        if not isinstance(name, str):
+            continue
+        server = re.sub(r"[^A-Za-z0-9_-]", "_", name)  # as it appears in its tools' names
+        if server in ok:
+            ok.remove(server)
+            if name not in state["now"]["mcp"]:
+                state["now"]["mcp"].append(name)
 
 
 def result_text(block: dict) -> str:

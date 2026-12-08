@@ -60,12 +60,16 @@ def build(root: Path, now: float):
     env = {**os.environ, "HOME": str(root / "home"), "CLAUDE_CONFIG_DIR": str(claude), "XDG_CACHE_HOME": str(root / "cache"),
            "XDG_CONFIG_HOME": str(root / "config"), "CLAUDE_CODE_STATUSLINE_CONFIG": str(root / "config.json"),
            "CLAUDE_CODE_STATUSLINE_OFFLINE": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-           "PYTHONPATH": str(ROOT / "src")}
+           "PYTHONPATH": str(ROOT / "src"), "COLUMNS": "124"}
     (root / "home").mkdir()
     (root / "config.json").write_text(json.dumps({"issue_url": "https://tracker.example.com/browse/{key}"}))
     cache = root / "cache" / "claude-code-statusline"
     cache.mkdir(parents=True)
     (cache / "prices-v2.json").write_text(json.dumps(PRICES))
+    # the session had cost $11.98 when the prompt it works on was sent
+    (cache / "sessions").mkdir()
+    (cache / "sessions" / f"{SID}.cost.json").write_text(json.dumps({"start": prompt_time(now), "base": 11.98,
+                                                                       "cost": 12.40}))
 
     for name in REPOS:
         make_repo(code / name, now, env)
@@ -75,6 +79,8 @@ def build(root: Path, now: float):
     repo = str(code / REPOS[0])
     stdin = {
         "model": {"id": MODEL, "display_name": "Opus 5.5"}, "session_id": SID, "transcript_path": str(transcript),
+        "effort": {"level": "xhigh"}, "thinking": {"enabled": True},
+        "pr": {"number": 128, "url": "https://github.com/example/payments-api/pull/128", "review_state": "approved"},
         "cwd": repo, "workspace": {"current_dir": repo, "project_dir": repo},
         "cost": {"total_cost_usd": 12.40, "total_duration_ms": (2 * 3600 + 14 * 60) * 1000,
                  "total_lines_added": 97, "total_lines_removed": 37},
@@ -152,8 +158,13 @@ def history(projects: Path, code: Path, now: float) -> None:
                 [response(i, min(start + i * 40, now - 3 * 3600), sid, code / REPOS[1], usage) for i in range(330)])
 
 
+def prompt_time(now: float) -> float:
+    return float(int(now) - 72)  # whole seconds: the cost file names the prompt by its time
+
+
 def session(folder: Path, repo: Path, now: float) -> Path:
-    """The session the status line belongs to: named, with finished and running tools and a todo list."""
+    """The session the status line belongs to: named, with finished and running tools, a todo list, and its twelfth
+    prompt under way, in which a test run failed."""
     usage = {"input_tokens": 80, "output_tokens": 1400, "cache_creation_input_tokens": 1300,
              "cache_creation": {"ephemeral_1h_input_tokens": 1300}, "cache_read_input_tokens": 10_000}
     start = now - (2 * 3600 + 14 * 60)
@@ -165,16 +176,22 @@ def session(folder: Path, repo: Path, now: float) -> Path:
                 "message": {"id": f"tool-{tool_id}", "content": [{"type": "tool_use", "id": tool_id, "name": name,
                                                                    "input": inp}]}}
 
-    def result(tool_id, ago):
+    def result(tool_id, ago, error=False):
         return {"type": "user", "sessionId": SID, "timestamp": iso(now - ago), "cwd": str(repo),
-                "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id}]}}
+                "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": error}]}}
 
     done = ([("Read", {"file_path": f"{repo}/{f}"}) for f in ("refund.py", "retry.py", "api.py", "models.py",
                                                                "tests/test_refund.py", "README.md")]
             + [("Bash", {"command": c}) for c in ("git status", "pytest -q", "git diff", "pytest tests -q")]
-            + [("Grep", {"pattern": p}) for p in ("retry", "refund_id")])
+            + [("Grep", {"pattern": p}) for p in ("retry", "refund_id")]
+            + [("Edit", {"file_path": f"{repo}/{f}"}) for f in ("retry.py", "api.py")])
     for i, (name, inp) in enumerate(done):
-        records += [use(f"d{i}", name, 900 - i * 60, **inp), result(f"d{i}", 890 - i * 60)]
+        records += [use(f"d{i}", name, 900 - i * 55, **inp), result(f"d{i}", 890 - i * 55)]
+    started = prompt_time(now)
+    records.append({"type": "user", "sessionId": SID, "timestamp": iso(started), "cwd": str(repo),
+                    "promptId": "p12", "origin": {"kind": "human"}, "turnPosition": {"promptIndex": 12, "turnIndex": 14},
+                    "message": {"role": "user", "content": "Cap the refund retries at five"}})
+    records += [use("f1", "Bash", 50, command="npm test"), result("f1", 48, error=True)]
     # the last response: 420 tokens written in the 10 seconds after a tool result
     records += [result("d0", 45), dict(response(999, now - 35, SID, repo, dict(usage, output_tokens=420)))]
     todos = [("Reproduce the double refund", "completed"), ("Write a failing test", "completed"),

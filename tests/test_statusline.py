@@ -201,6 +201,119 @@ def test_session_name_and_tokens(tmp_path):
     assert s["tokens"] == [10, 100, 1000, 5000]  # input, output, cache written, cache read
 
 
+def prompt(ts, text="Fix the refunds", n=None, kind="human", **extra):
+    """A user record that begins a turn, as newer Claude Code writes it (older ones leave out origin and promptId)."""
+    rec = {"type": "user", "sessionId": SID, "timestamp": iso(ts), "promptId": f"p-{ts}", "origin": {"kind": kind},
+           "message": {"role": "user", "content": text}, **extra}
+    if n is not None:
+        rec["turnPosition"] = {"promptIndex": n, "turnIndex": n}
+    return rec
+
+
+def answer(ts, stop="end_turn", msg_id=None, **extra):
+    return {"type": "assistant", "sessionId": SID, "timestamp": iso(ts), "requestId": "r",
+            "message": {"id": msg_id or f"a-{ts}", "stop_reason": stop, "content": [{"type": "text", "text": "ok"}]},
+            **extra}
+
+
+def test_session_follows_the_turn_of_each_prompt(tmp_path):
+    base = 1_000_000.0
+    records = [prompt(base, n=4), tool_use("t1", "Read", base + 2, file_path="/x/a.py")]
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", records)
+    s = session.read(t, SID)
+    assert s["turn"] == {"n": 4, "start": base, "busy": True, "end": None, "took": None}
+    records += [tool_result("t1", base + 3), answer(base + 20)]
+    s = session.read(write_jsonl(t, records), SID, s)
+    assert s["turn"] == {"n": 4, "start": base, "busy": False, "end": base + 20, "took": 20}
+    # Claude Code's own count of the turn wins, and an agent's message later starts work on the prompt again
+    records += [{"type": "system", "subtype": "turn_duration", "durationMs": 21_500, "sessionId": SID,
+                 "timestamp": iso(base + 21)}, prompt(base + 300, kind="peer")]
+    s = session.read(write_jsonl(t, records), SID, s)
+    assert s["turn"] == {"n": 4, "start": base, "busy": True, "end": base + 21, "took": 21.5}
+    records += [answer(base + 310), prompt(base + 400, "Thanks", kind="task-notification")]
+    assert session.read(write_jsonl(t, records), SID, s)["turn"]["busy"] is True
+
+
+def test_session_counts_prompts_and_their_ends_in_older_claude_code(tmp_path):
+    base = 1_000_000.0
+    old = [{"type": "user", "sessionId": SID, "timestamp": iso(base + i * 100), "message": {"content": text}}
+           for i, text in enumerate(["Fix the refunds", "<command-name>/clear</command-name>",
+                                     [{"type": "text", "text": "And the retries"}]])]
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", old + [
+        {"type": "user", "sessionId": SID, "timestamp": iso(base + 250), "isMeta": True, "message": {"content": "x"}}])
+    assert session.read(t, SID)["turn"] == {"n": 2, "start": base + 200, "busy": True, "end": None, "took": None}
+    t = write_jsonl(t, old + [{"type": "user", "sessionId": SID, "timestamp": iso(base + 230),
+                               "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}}])
+    assert session.read(t, SID)["turn"] == {"n": 2, "start": base + 200, "busy": False, "end": base + 230, "took": 30}
+
+
+def test_session_keeps_what_went_wrong_in_the_turn(tmp_path):
+    base = 1_000_000.0
+    records = [
+        prompt(base, n=1),
+        tool_use("t1", "Bash", base + 1, command="npm test"), tool_result("t1", base + 2, error=True),
+        tool_use("t2", "Bash", base + 3, command="rm -rf build"),
+        dict(tool_result("t2", base + 4, error=True), toolDenialKind="automode-blocked"),
+        tool_use("t3", "Bash", base + 5, command="ls"), tool_result("t3", base + 6),
+        answer(base + 7, stop="stop_sequence", isApiErrorMessage=True, apiErrorStatus=429, error="rate_limit"),
+        answer(base + 8, stop="stop_sequence", isApiErrorMessage=True, error="server_error"),
+        {"type": "attachment", "sessionId": SID, "timestamp": iso(base + 9),
+         "attachment": {"type": "hook_non_blocking_error", "hookEvent": "PreToolUse", "exitCode": 1}},
+        {"type": "system", "subtype": "stop_hook_summary", "sessionId": SID, "timestamp": iso(base + 10),
+         "hookErrors": ["exit 1"]},
+    ]
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", records)
+    s = session.read(t, SID)
+    assert s["counts"] == {"Bash": 3} and s["errors"] == {"Bash": 2}
+    assert s["now"]["failed"] == {"name": "Bash", "target": "npm test"}  # the refused call is not a failure
+    assert s["now"]["denied"] == {"automode-blocked": 1}
+    assert s["now"]["api"] == {"n": 2, "status": "server_error"}
+    assert s["now"]["hooks"] == ["PreToolUse", "Stop"]
+    s = session.read(write_jsonl(t, records + [prompt(base + 60, n=2)]), SID, s)
+    assert s["now"] == session.new_turn() and s["errors"] == {"Bash": 2}  # a new prompt starts afresh
+
+
+def test_session_counts_the_files_it_changed(tmp_path):
+    base = 1_000_000.0
+    t = write_jsonl(tmp_path / f"{SID}.jsonl", [
+        tool_use("t1", "Edit", base, file_path="/x/refund.py"), tool_result("t1", base + 1),
+        tool_use("t2", "Write", base + 2, file_path="/x/retry.py"), tool_result("t2", base + 3),
+        tool_use("t3", "Edit", base + 4, file_path="/x/refund.py"), tool_result("t3", base + 5),
+        tool_use("t4", "Edit", base + 6, file_path="/x/api.py"), tool_result("t4", base + 7, error=True),
+        tool_use("t5", "Read", base + 8, file_path="/x/models.py"), tool_result("t5", base + 9),
+        tool_use("t6", "NotebookEdit", base + 10, notebook_path="/x/a.ipynb"),  # no result yet
+    ])
+    assert session.read(t, SID)["files"] == ["/x/refund.py", "/x/retry.py"]
+
+
+def test_session_knows_the_skill_effort_and_permission_mode(tmp_path):
+    base = 1_000_000.0
+    records = [{"type": "permission-mode", "permissionMode": "plan", "sessionId": SID}, prompt(base, n=1),
+               tool_use("t1", "Skill", base + 1, skill="superpowers:test-driven-development")]
+    s = session.read(write_jsonl(tmp_path / f"{SID}.jsonl", records), SID)
+    assert (s["mode"], s["now"]["skill"]) == ("plan", "superpowers:test-driven-development")
+    records += [answer(base + 2, stop="tool_use", perTurnEffort="max", attributionSkill="deep-research"),
+                {"type": "permission-mode", "permissionMode": "acceptEdits", "sessionId": SID}]
+    s = session.read(write_jsonl(tmp_path / f"{SID}.jsonl", records), SID)
+    assert (s["mode"], s["now"]["skill"], s["now"]["effort"]) == ("acceptEdits", "deep-research", "max")
+
+
+def test_session_reports_an_mcp_server_that_dropped_not_one_that_never_connected(tmp_path):
+    def delta(ts, added=(), failed=()):
+        return {"type": "attachment", "sessionId": SID, "timestamp": iso(ts),
+                "attachment": {"type": "deferred_tools_delta", "addedNames": list(added),
+                               "failedMcpServers": [{"name": n, "error": "ECONNREFUSED"} for n in failed]}}
+
+    base = 1_000_000.0
+    records = [delta(base, added=["Read", "mcp__claude_ai_Jira__jira_search"], failed=["clion"]), prompt(base + 1),
+               delta(base + 2, failed=["clion", "claude.ai Jira"])]
+    s = session.read(write_jsonl(tmp_path / f"{SID}.jsonl", records), SID)
+    assert s["now"]["mcp"] == ["claude.ai Jira"]
+    s = session.read(write_jsonl(tmp_path / f"{SID}.jsonl", records + [prompt(base + 3),
+                                                                      delta(base + 4, failed=["claude.ai Jira"])]), SID)
+    assert s["now"]["mcp"] == []  # told once; it is not back
+
+
 def test_session_reads_only_what_was_added(tmp_path):
     now = time.time()
     t = tmp_path / f"{SID}.jsonl"
@@ -391,6 +504,97 @@ def test_tools_line_shows_what_runs_and_what_ran_most():
     assert plain(render.tools_line({}, {"mcp__claude_ai_Jira__jira_search": 3}, now)) == "✓ jira_search ×3"
 
 
+def test_tools_line_tells_the_turn_and_what_went_wrong_before_the_counts():
+    now = 1_000_000.0
+    busy = {"n": 12, "start": now - 72, "busy": True, "end": None, "took": None}
+    running = {"t1": {"name": "Bash", "target": "pytest -q", "start": iso(now - 3)}}
+    counts, errors = {"Read": 6, "Bash": 12, "Grep": 2, "Edit": 5}, {"Bash": 2}
+    before = [render.mode_text("plan"), render.turn_text(busy, 0.42, now), render.waiting_text(busy, {}, now),
+              render.skill_text("superpowers:test-driven-development")]
+    happened = {"failed": {"name": "Bash", "target": "npm test"}, "denied": {"automode-blocked": 1},
+                "api": {"n": 2, "status": "429"}, "hooks": ["Stop"], "mcp": ["claude.ai Jira"]}
+    after = [render.failure_text(happened["failed"]), render.denied_text(happened["denied"]),
+             render.alarms_text(happened)]
+    line = render.tools_line(running, counts, now, errors, before, after)
+    assert plain(line) == (
+        "plan mode │ ◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
+        " │ ⊘ 1 auto-blocked │ ⚠ API 429 ×2 · hook ✗ Stop · MCP ✗ claude.ai Jira │ ✓ Bash ×12 (2✗) │ ✓ Read ×6"
+        " │ ✓ Edit ×5 │ ✓ Grep ×2")
+    assert style(line, "✗ Bash") == {("31",), ("36",)} and style(line, "(2") == DIMMED
+    assert style(line, "#12 1m 12s · $0.42") == style(line, "1 auto-blocked") == DIMMED  # numbers stay dim
+    # what does not fit the terminal goes, from the end: the counts first
+    narrow = plain(render.tools_line(running, counts, now, errors, before, after, width=110))
+    assert narrow == "plan mode │ ◐ #12 1m 12s · $0.42 │ ◐ skill test-driven-development │ ◐ Bash: pytest -q │ ✗ Bash: npm test"
+    assert plain(render.tools_line({}, counts, now, None, [render.turn_text(busy, None, now)], [], width=10)) == (
+        "◐ #12 1m 12s")  # the first part stays, however narrow
+    assert render.mode_text("auto") is render.mode_text("default") is render.mode_text("") is None
+
+
+def test_while_claude_waits_the_line_tells_since_when_and_how_long_the_cache_stays_warm():
+    now = 1_000_000.0
+    done = {"n": 12, "start": now - 900, "busy": False, "end": now - 180, "took": 52}
+    assert plain(render.turn_text(done, 0.31, now)) == "✓ #12 52s · $0.31"
+    assert plain(render.waiting_text(done, None, now)) == "idle 3m"
+    warm = {"warm": True, "ttl": "5m", "expires_at": now + 125, "recache_tokens_if_cold": 450_000}
+    assert plain(render.waiting_text(done, warm, now)) == "idle 3m · cache 2m"
+    assert style(render.waiting_text(done, warm, now), "cache 2m") == DIMMED
+    soon = render.waiting_text(done, dict(warm, expires_at=now + 40), now)
+    assert plain(soon) == "idle 3m · cache 40s" and style(soon, "cache 40s") == {("33",)}  # yellow: about to go cold
+    cold = render.waiting_text(done, dict(warm, warm=False, expires_at=None), now)
+    assert plain(cold) == "idle 3m · cache cold, next prompt +450k tok" and style(cold, "cache cold") == {("33",)}
+    assert plain(render.waiting_text(done, dict(warm, expires_at=now - 1), now)).endswith("cache cold, next prompt +450k tok")
+    assert render.waiting_text(dict(done, busy=True), warm, now) is None  # the cache is warm while Claude works
+    assert plain(render.waiting_text(None, warm, now)) == "cache 2m"
+    assert render.waiting_text(None, {}, now) is None and render.turn_text(None, 1.0, now) is None
+
+
+def test_the_model_shows_its_effort_and_modes():
+    assert plain(render.model_tag("Opus 5.5")) == "[Opus 5.5]"
+    assert plain(render.model_tag("Opus 5.5", "xhigh")) == "[Opus 5.5 xhigh]"
+    assert style(render.model_tag("Opus 5.5", "xhigh"), "xhigh") == DIMMED
+    raised = render.model_tag("Opus 5.5", "xhigh", "max", fast=True, thinking=False)
+    assert plain(raised) == "[Opus 5.5 max·turn fast no think]" and style(raised, "max·turn") == {("33",)}
+    assert plain(render.model_tag("Opus 5.5", "max", "max")) == "[Opus 5.5 max]"  # the turn runs at the session's
+    line = render.session_line("Opus 5.5", "payments-api", "main", False, "Make every refund idempotent across providers",
+                               60, 1.0, None, effort="xhigh")
+    assert plain(line) == "[Opus 5.5 xhigh] │ payments-api git:(main) │ Make every refund idemp… │ ⏱ 1m │ $1.00"
+
+
+def test_work_line_counts_the_files_and_links_the_pull_request():
+    pr = {"number": 56, "url": "https://gitlab.example.com/pay/api/-/merge_requests/56", "review_state": "approved",
+          "kind": "mr"}
+    line = render.work_line(97, 37, 3, None, files=7, pr=pr)
+    assert plain(line) == "+97 −37 in 7 files │ 3 commits today │ MR !56 approved"
+    assert "\x1b]8;;https://gitlab.example.com/pay/api/-/merge_requests/56\x1b\\" in line
+    assert style(line, "approved") == {("32",)} and style(line, "in 7 files") == DIMMED
+    assert plain(render.work_line(1, 0, None, None, files=1, pr={"number": 12, "review_state": "changes_requested"})) == (
+        "+1 −0 in 1 file │ PR #12 changes requested")
+    assert style(render.pr_text({"number": 3, "review_state": "draft"}), "draft") == DIMMED
+    hostile = render.pr_text({"number": 9, "url": "https://x.test/\x1b]52;c;cHduZWQ=\x07", "review_state": "\x1b[2Jx"})
+    assert not re.search(r"\x1b\][^8]|\x07|\x1b\[2J", hostile)
+    assert render.pr_text({"number": "1; rm"}) is render.pr_text(None) is None
+
+
+def test_the_cost_of_a_prompt_counts_from_the_last_cost_seen_before_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "CACHE_DIR", tmp_path / "cache")
+    (tmp_path / "cache" / "sessions").mkdir(parents=True)
+    assert cli.prompt_cost(SID, None, 0.0) is None  # the session opened: no prompt yet
+    assert cli.prompt_cost(SID, 100.0, 0.25) == pytest.approx(0.25)  # first seen with its first answer in
+    assert cli.prompt_cost(SID, 100.0, 0.42) == pytest.approx(0.42)
+    assert cli.prompt_cost(SID, 200.0, 0.50) == pytest.approx(0.08)  # the next prompt counts from $0.42
+    assert cli.prompt_cost(SID, 200.0, 0.10) is None  # the cost began anew
+    assert cli.prompt_cost("other", 300.0, 5.0) is None  # first seen mid-prompt: what came before is unknown
+    assert cli.prompt_cost(SID, 300.0, None) is None
+
+
+def test_the_tools_line_fits_the_terminal_claude_code_reports(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "120")
+    assert cli.line_width() == 116
+    for columns in ("", "abc", "8"):
+        monkeypatch.setenv("COLUMNS", columns)
+        assert cli.line_width() is None
+
+
 def test_agents_line_names_the_running_agent():
     now = time.time()
     a = {"running": 2, "done": 4, "types": [["Explore", 3], ["Plan", 2]], "tokens": 1_800_000, "cost": 4.2,
@@ -429,6 +633,10 @@ def test_escape_sequences_in_transcripts_folders_and_branches_are_shown_not_run(
         render.agents_line({"running": 1, "done": 0, "types": [[hostile, 1]], "tokens": 1, "cost": 1.0,
                             "active": [{"type": hostile, "description": hostile, "start": now}]}, now),
         render.todos_line([{"content": hostile, "status": "in_progress"}]),
+        render.model_tag(hostile, hostile, hostile + "2"), render.skill_text(hostile), render.mode_text(hostile),
+        render.failure_text({"name": hostile, "target": hostile}), render.denied_text({hostile: 1}),
+        render.alarms_text({"api": {"n": 2, "status": hostile}, "hooks": [hostile], "mcp": [hostile]}),
+        render.pr_text({"number": 1, "url": hostile, "review_state": hostile}),
     ]
     for line in lines:
         assert not re.search(r"[\x00-\x1f\x7f-\x9f]", plain(line)), repr(line)
@@ -517,6 +725,38 @@ def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch
     (claude_home / "config.json").write_text(json.dumps({"lines": {"tools": False, "todos": False, "context": False}}))
     cli.render_statusline(json.dumps(data))
     assert len(capsys.readouterr().out.splitlines()) == 2
+
+
+def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.delenv("COLUMNS", raising=False)
+    (claude_home / "cache" / "sessions").mkdir(parents=True)
+    now = time.time()
+    records = [prompt(now - 60, n=3), tool_use("t1", "Edit", now - 50, file_path="/x/refund.py"),
+               tool_result("t1", now - 49), tool_use("t2", "Bash", now - 40, command="npm test")]
+    transcript = write_jsonl(claude_home / "projects" / "p" / f"{SID}.jsonl", [assistant("m0", now - 120)])
+    data = {"model": {"display_name": "Opus 5.5"}, "session_id": SID, "transcript_path": str(transcript),
+            "session_name": "Refund retries", "effort": {"level": "xhigh"}, "thinking": {"enabled": True},
+            "workspace": {"current_dir": str(claude_home), "project_dir": str(claude_home)},
+            "cost": {"total_cost_usd": 1.00, "total_duration_ms": 600_000, "total_lines_added": 12,
+                     "total_lines_removed": 3},
+            "pr": {"number": 12, "url": "https://github.com/o/r/pull/12", "review_state": "pending"}}
+
+    def lines(**changes):
+        cli.render_statusline(json.dumps({**data, **changes}))
+        return [plain(line) for line in capsys.readouterr().out.splitlines()]
+
+    lines(cost=dict(data["cost"], total_cost_usd=0.80))  # seen just before the prompt: what it costs counts from here
+    records = [assistant("m0", now - 120)] + records
+    write_jsonl(transcript, records)
+    shown = lines()
+    assert shown[0] == f"[Opus 5.5 xhigh] │ {claude_home.name} │ Refund retries │ ⏱ 10m │ $1.00"
+    assert shown[1].startswith("◐ #3 1m ") and " · $0.20 │ ◐ Bash: npm test │ ✓ Edit ×1" in shown[1]
+    assert shown[2] == "+12 −3 in 1 file │ PR #12 pending │ Tokens 6k (in 10 · out 100 · cache 6k)"
+
+    write_jsonl(transcript, records + [tool_result("t2", now - 30, error=True), answer(now - 20)])
+    shown = lines(prompt_cache={"warm": True, "expires_at": now + 250, "recache_tokens_if_cold": 90_000})
+    assert shown[1] == "✓ #3 40s · $0.20 │ idle 20s · cache 4m │ ✗ Bash: npm test │ ✓ Bash ×1 (1✗) │ ✓ Edit ×1"
 
 
 def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):

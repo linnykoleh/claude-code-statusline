@@ -2,12 +2,12 @@
 
 Claude Code runs `claude-code-statusline` and passes the session as JSON on stdin. It prints:
 
-  [Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
+  [Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
   Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
-  ◐ Edit: refund.py │ ✓ Read ×6 │ ✓ Bash ×4 │ ✓ Grep ×2
+  ◐ #12 1m 12s · $0.42 │ ◐ Bash: pytest -q │ ✗ Bash: npm test │ ✓ Read ×6 │ ✓ Bash ×4 (1✗) │ ✓ Grep ×2
   Agents: ◐ Explore: Finding the retry code (1m 12s) · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
   ▸ Add the retry limit (2/5)
-  +97 −37 │ 3 commits today │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
+  +97 −37 in 4 files │ 3 commits today │ PR #12 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
   Today 42M tok · $21 (1.3× avg)  │  Last 30 days 610M tok · $340  │  Last 6 months 2.4B tok · $1.3k
   This week: 9 commits · 3 repos · $58
   Burn $6/h → ~$27 by 17:00
@@ -122,19 +122,35 @@ def render_statusline(raw: str) -> int:
     transcript = Path(data["transcript_path"]) if data.get("transcript_path") else None
     state = session_info(transcript) if transcript and any(show[k] for k in ("session", "tools", "todos", "work")) else None
 
+    turn = state["turn"] if state else None
+    busy = bool(turn and turn["busy"])
     if show["session"]:
         branch, dirty = git_status(cwd)
         project = os.path.basename((workspace.get("project_dir") or cwd).rstrip("/"))
         duration = cost.get("total_duration_ms")
         speed = session.speed(state, now) if state else None
+        name = data.get("session_name")  # the name you gave it, else the one Claude made up
+        title = name if isinstance(name, str) and name else state["title"] if state else ""
+        effort = (data.get("effort") or {}).get("level")
         add(render.session_line((data.get("model") or {}).get("display_name") or "", project, branch, dirty,
-                                state["title"] if state else "", duration / 1000 if duration is not None else None,
-                                cost.get("total_cost_usd"), speed, cfg.get("issue_url", "")))
+                                title, duration / 1000 if duration is not None else None,
+                                cost.get("total_cost_usd"), speed, cfg.get("issue_url", ""),
+                                effort=effort if isinstance(effort, str) else "",
+                                turn_effort=state["now"]["effort"] if busy else "",
+                                fast=data.get("fast_mode") is True,
+                                thinking=(data.get("thinking") or {}).get("enabled") is not False))
     if show["context"]:
         limits = known_limits(data.get("rate_limits"), now)
         add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
     if show["tools"] and state:
-        add(render.tools_line(state["running"], state["counts"], now))
+        happened = state["now"]
+        spent = prompt_cost(transcript.stem, turn["start"] if turn else None, cost.get("total_cost_usd"))
+        before = [render.mode_text(state["mode"]), render.turn_text(turn, spent, now),
+                  render.waiting_text(turn, data.get("prompt_cache"), now),
+                  render.skill_text(happened["skill"]) if busy else None]
+        after = [render.failure_text(happened["failed"]), render.denied_text(happened["denied"]),
+                 render.alarms_text(happened)]
+        add(render.tools_line(state["running"], state["counts"], now, state["errors"], before, after, line_width()))
     if show["agents"] and transcript:
         a = cached_agents(transcript)
         if a:
@@ -144,7 +160,8 @@ def render_statusline(raw: str) -> int:
     if show["work"]:
         commits = summary["commits_today"]["commits"] if summary else None
         add(render.work_line(cost.get("total_lines_added") or 0, cost.get("total_lines_removed") or 0, commits,
-                             state["tokens"] if state else None))
+                             state["tokens"] if state else None, len(state["files"]) if state else 0,
+                             data.get("pr")))
     if summary:
         if show["usage"]:
             add(render.usage_line(summary))
@@ -167,6 +184,34 @@ def context_percent(window: dict) -> Optional[float]:
         return None
     used = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
     return 100.0 * used / size
+
+
+def prompt_cost(key: str, start: Optional[float], total) -> Optional[float]:
+    """What the current prompt has cost so far: the session's cost now, less what it had cost before the prompt. That
+    is the last cost seen before it, as the first update after a prompt can already include its first answer."""
+    if not isinstance(total, (int, float)):
+        return None
+    path = CACHE_DIR / "sessions" / f"{key}.cost.json"
+    saved = read_json(path) or {}
+    base = saved.get("base")
+    if saved.get("start") != start:  # a new prompt
+        base = saved.get("cost")
+    if not isinstance(base, (int, float)) or base > total:  # unknown, or the cost began anew
+        base = None
+    mine = {"start": start, "base": base, "cost": total}
+    if saved != mine:
+        write_json(path, mine)
+    return total - base if start is not None and base is not None else None
+
+
+def line_width() -> Optional[int]:
+    """The room on a row: Claude Code gives the terminal's width, and cuts a wider row with "…". It advises leaving
+    a few columns spare."""
+    try:
+        columns = int(os.environ.get("COLUMNS", ""))
+    except ValueError:
+        return None
+    return columns - 4 if columns > 20 else None
 
 
 def known_limits(given: Optional[dict], now: float) -> dict:

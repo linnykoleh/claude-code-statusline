@@ -15,9 +15,16 @@ RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = (f"\033[{n}m" for n in (31, 32, 33, 34
 SEP = f"{DIM} │ {RESET}"
 BAR_CELLS = 14  # about 7 % each
 RUNNING_TOOL_SECONDS = 15 * 60  # a tool that started earlier and never got its result is not shown as running
+TITLE_LEN = 24  # the first line is the widest: a longer session name would push the time and cost off a 17" screen
+# permission modes worth a word; auto and default are what you normally work in
+MODES = {"plan": (CYAN, "plan mode"), "acceptEdits": (MAGENTA, "accept edits"),
+         "bypassPermissions": (RED, "bypass permissions"), "dontAsk": (YELLOW, "don't ask")}
+DENIALS = {"automode-blocked": "auto-blocked", "user-rejected": "rejected", "permission-rule": "blocked by rule"}
+REVIEW = {"approved": GREEN, "changes_requested": RED}  # pending and draft stay dim
 
 ISSUE_KEY = re.compile(r"([A-Z][A-Z0-9]+-\d+)")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+STYLING = re.compile(r"\x1b\]8;;[^\x1b]*\x1b\\|\x1b\[[0-9;]*m")
 
 
 def c(color: str, text) -> str:
@@ -79,6 +86,19 @@ def clip(text: str, length: int) -> str:
     return text if len(text) <= length else text[:length - 1] + "…"
 
 
+def visible_len(text: str) -> int:
+    return len(STYLING.sub("", text))
+
+
+def fit(parts: List[Optional[str]], width: Optional[int]) -> Optional[str]:
+    """The parts joined, less as many from the end as do not fit the width: Claude Code would cut the row in the
+    middle of one. So the parts come most important first."""
+    parts = [p for p in parts if p]
+    while width and len(parts) > 1 and visible_len(SEP.join(parts)) > width:
+        parts.pop()
+    return SEP.join(parts) if parts else None
+
+
 def bar(fraction: float, color: str) -> str:
     """Whole cells only: a cell filled in part (▌) leaves a gap before the track. Any use at all fills a cell, so a
     usage limit shows from its first percent."""
@@ -88,7 +108,9 @@ def bar(fraction: float, color: str) -> str:
     return (c(color, "█" * full) if full else "") + (dim("░" * (BAR_CELLS - full)) if full < BAR_CELLS else "")
 
 
-def context_color(percent: float) -> str:  # Claude Code compacts the conversation at about 80 %
+def context_color(percent: float) -> str:
+    """Since Claude Code 2.1.336 the percentage is of the room before it compacts the conversation, or of the whole
+    window when auto-compact is off: red is the last fifth of it."""
     return GREEN if percent < 50 else YELLOW if percent < 80 else RED
 
 
@@ -115,17 +137,35 @@ def branch_text(branch: str, dirty: bool, issue_url: str = "") -> str:
     return f"{c(MAGENTA, 'git:(')}{name}{c(YELLOW, '*') if dirty else ''}{c(MAGENTA, ')')}"
 
 
+def model_tag(model: str, effort: str = "", turn_effort: str = "", fast: bool = False, thinking: bool = True) -> str:
+    """[Opus 5.5 xhigh]: the model and its effort, and fast mode or thinking turned off when so. An effort a skill or
+    ultrathink raised for the turn shows instead of the session's, in colour: max·turn."""
+    extras = []
+    if turn_effort and turn_effort != effort:
+        extras.append(c(YELLOW, f"{printable(turn_effort)}·turn"))
+    elif effort:
+        extras.append(dim(printable(effort)))
+    if fast:
+        extras.append(c(YELLOW, "fast"))
+    if not thinking:
+        extras.append(dim("no think"))
+    if not extras:
+        return c(CYAN, f"[{printable(model)}]")
+    return f"{c(CYAN, '[' + printable(model))} {' '.join(extras)}{c(CYAN, ']')}"
+
+
 def session_line(model: str, project: str, branch: str, dirty: bool, title: str, duration: Optional[float],
-                 cost: Optional[float], speed: Optional[float], issue_url: str = "") -> Optional[str]:
+                 cost: Optional[float], speed: Optional[float], issue_url: str = "", effort: str = "",
+                 turn_effort: str = "", fast: bool = False, thinking: bool = True) -> Optional[str]:
     parts: List[str] = []
     if model:
-        parts.append(c(CYAN, f"[{printable(model)}]"))
+        parts.append(model_tag(model, effort, turn_effort, fast, thinking))
     where = " ".join(p for p in (c(YELLOW, printable(project)) if project else "",
                                   branch_text(branch, dirty, issue_url) if branch else "") if p)
     if where:
         parts.append(where)
     if title:
-        parts.append(clip(title, 30))
+        parts.append(clip(title, TITLE_LEN))
     if duration is not None:
         parts.append(f"{dim('⏱')} {fmt_duration(duration, days=False)}")
     if cost is not None:
@@ -154,18 +194,103 @@ def context_line(percent: Optional[float], five_hour: Optional[dict], seven_day:
     return SEP.join(parts) if parts else None
 
 
-def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float) -> Optional[str]:
-    """The (at most two) tools running now, then the four used most in the session."""
+def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float, errors: Optional[Dict[str, int]] = None,
+               before: List[Optional[str]] = (), after: List[Optional[str]] = (),
+               width: Optional[int] = None) -> Optional[str]:
+    """What the session does: what comes before (the mode, the prompt's turn, the skill), the (at most two) tools
+    running now, what comes after (what went wrong), then the four tools used most, with how many of their calls
+    failed. Whatever does not fit the width goes, from the end."""
     def recent(t: dict) -> bool:
         start = parse_ts(t.get("start"))
         return start is not None and now - start < RUNNING_TOOL_SECONDS
 
+    errors = errors or {}
     active = sorted((t for t in running.values() if recent(t)), key=lambda t: parse_ts(t["start"]))[-2:]
-    parts = [f"{c(YELLOW, '◐')} {c(CYAN, tool_name(t['name']))}"
+    doing = [f"{c(YELLOW, '◐')} {c(CYAN, tool_name(t['name']))}"
              + (dim(f": {printable(t['target'])}") if t.get("target") else "") for t in active]
     top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
-    parts += [f"{c(GREEN, '✓')} {c(CYAN, tool_name(name))} {dim(f'×{n}')}" for name, n in top]
-    return SEP.join(parts) if parts else None
+    done = [f"{c(GREEN, '✓')} {c(CYAN, tool_name(name))} {dim(f'×{n}')}"
+            + (f" {dim(f'({errors[name]}')}{c(RED, '✗')}{dim(')')}" if errors.get(name) else "") for name, n in top]
+    return fit([*before, *doing, *after, *done], width)
+
+
+def mode_text(mode: str) -> Optional[str]:
+    """The permission mode, when it is not the one you normally work in."""
+    if not mode or mode in ("auto", "default"):
+        return None
+    color, label = MODES.get(mode, (YELLOW, printable(mode)))
+    return c(color, label)
+
+
+def turn_text(turn: Optional[dict], cost: Optional[float], now: float) -> Optional[str]:
+    """◐ #12 1m 12s · $0.42 while Claude works on prompt 12, ✓ #12 52s · $0.31 when it is done: how long the prompt
+    took and what it cost."""
+    if not turn:
+        return None
+    if turn.get("busy"):
+        mark, took = c(YELLOW, "◐"), now - turn["start"]
+    else:
+        mark, took = c(GREEN, "✓"), turn.get("took") or 0
+    text = f"#{turn['n']} {fmt_duration(took, seconds=True)}"
+    if cost is not None:
+        text += f" · {fmt_usd(cost)}"
+    return f"{mark} {dim(text)}"
+
+
+def waiting_text(turn: Optional[dict], cache, now: float) -> Optional[str]:
+    """While Claude waits for you: since when, and how long the prompt cache stays warm. A prompt after it went cold
+    writes the whole conversation to the cache again."""
+    if turn and turn.get("busy"):
+        return None
+    parts = []
+    if turn and turn.get("end"):
+        parts.append(dim(f"idle {fmt_duration(now - turn['end'])}"))
+    if isinstance(cache, dict):
+        expires = cache.get("expires_at")
+        expires = expires if isinstance(expires, (int, float)) else None
+        if cache.get("warm") is True and expires and expires > now:
+            parts.append(c(YELLOW if expires - now < 60 else DIM, f"cache {fmt_duration(expires - now)}"))
+        elif cache.get("warm") is False or (expires and expires <= now):
+            cold = c(YELLOW, "cache cold")
+            recache = cache.get("recache_tokens_if_cold")
+            if isinstance(recache, (int, float)) and recache > 0:
+                cold += dim(f", next prompt +{fmt_tokens(recache)} tok")
+            parts.append(cold)
+    return dim(" · ").join(parts) if parts else None
+
+
+def skill_text(skill: str) -> Optional[str]:
+    """The skill at work in the turn, by its own name: superpowers:test-driven-development is test-driven-development."""
+    return f"{c(YELLOW, '◐')} {dim('skill')} {c(CYAN, clip(skill.rsplit(':', 1)[-1], 30))}" if skill else None
+
+
+def failure_text(failed: Optional[dict]) -> Optional[str]:
+    """The last tool call that failed in the turn."""
+    if not failed:
+        return None
+    return f"{c(RED, '✗')} {c(CYAN, tool_name(failed['name']))}" + (
+        dim(f": {printable(failed['target'])}") if failed.get("target") else "")
+
+
+def denied_text(denied: Dict[str, int]) -> Optional[str]:
+    """Tool calls refused in the turn: by the auto mode's classifier, by you, by a permission rule."""
+    if not denied:
+        return None
+    return f"{c(YELLOW, '⊘')} " + dim(" · ".join(f"{n} {DENIALS.get(kind, printable(kind))}"
+                                                for kind, n in sorted(denied.items())))
+
+
+def alarms_text(now_state: dict) -> Optional[str]:
+    """What else went wrong in the turn: API errors, failing hooks, MCP servers that dropped."""
+    parts = []
+    api = now_state.get("api")
+    if api:
+        parts.append(f"API {printable(api['status'])}" + (f" ×{api['n']}" if api["n"] > 1 else ""))
+    if now_state.get("hooks"):
+        parts.append("hook ✗ " + ", ".join(printable(h) for h in now_state["hooks"]))
+    if now_state.get("mcp"):
+        parts.append("MCP ✗ " + ", ".join(printable(m) for m in now_state["mcp"]))
+    return f"{c(YELLOW, '⚠')} {dim(' · '.join(parts))}" if parts else None
 
 
 def tool_name(name: str) -> str:
@@ -207,17 +332,37 @@ def todos_line(todos: List[dict]) -> Optional[str]:
     return f"{c(YELLOW, '▸')} {clip(current.get('content') or '', 50)} {progress}"
 
 
-def work_line(added: int, removed: int, commits_today: Optional[int], tokens: Optional[List[int]]) -> str:
-    """Lines Claude changed in this session, your commits today, and the session's tokens."""
-    parts = [f"{c(GREEN, f'+{added}')} {c(RED, f'−{removed}')}"]
+def work_line(added: int, removed: int, commits_today: Optional[int], tokens: Optional[List[int]], files: int = 0,
+              pr: Optional[dict] = None) -> str:
+    """Lines Claude changed in this session and in how many files, your commits today, the branch's pull request, and
+    the session's tokens."""
+    changed = f"{c(GREEN, f'+{added}')} {c(RED, f'−{removed}')}"
+    if files:
+        changed += dim(f" in {files} file{'' if files == 1 else 's'}")
+    parts = [changed]
     if commits_today is not None:
         noun = "commit" if commits_today == 1 else "commits"
         parts.append(dim(f"{commits_today} {noun} today"))
+    if pr_text(pr):
+        parts.append(pr_text(pr))
     if tokens and any(tokens):
         given, out, written, read = tokens
         parts.append(dim(f"Tokens {fmt_tokens(given + out + written + read)} (in {fmt_tokens(given)} "
                          f"· out {fmt_tokens(out)} · cache {fmt_tokens(written + read)})"))
     return SEP.join(parts)
+
+
+def pr_text(pr: Optional[dict]) -> Optional[str]:
+    """PR #12 approved, or MR !56 for GitLab: a link to it, with its review state."""
+    if not isinstance(pr, dict) or not isinstance(pr.get("number"), (int, str)) or not str(pr["number"]).isdigit():
+        return None
+    label = c(CYAN, f"MR !{pr['number']}" if pr.get("kind") == "mr" else f"PR #{pr['number']}")
+    url = printable(pr.get("url") or "")
+    text = link(url, label) if url.startswith(("https://", "http://")) else label
+    state = pr.get("review_state")
+    if isinstance(state, str) and state:
+        text += " " + c(REVIEW.get(state, DIM), printable(state.replace("_", " ")))
+    return text
 
 
 def usage_line(s: dict) -> str:
