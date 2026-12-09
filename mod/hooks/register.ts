@@ -13,7 +13,7 @@ type Item = Part & { keep: number } // the higher, the longer it stays when the 
 
 const TURNING = ['◐', '◓', '◑', '◒']
 const LEVELS = '▁▂▃▄▅▆▇█'
-const FRAME_MS = 250 // the mark turns a quarter each frame, and the seconds tick
+const FRAME_MS = 1000 // a quarter turn a second, as fast as the status line's mark, which turns at each update
 const SPARK_CELLS = 8
 const LABEL_MIN = 16 // the label is clipped down to this before anything on the right goes
 const GAP = 2

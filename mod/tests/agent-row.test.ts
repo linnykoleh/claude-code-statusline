@@ -73,16 +73,19 @@ test('while it runs the mark turns and the seconds tick; the timer stops when no
   const seen = rows(on, () => (asked++, agents))
   const ui = await draw($, ROW)
 
-  await clock.advance(250)
+  await clock.advance(500)
   await ui.drawn()
-  expect(plain(seen.at(-1)?.body)).toStartWith('◓ ')
-  await clock.advance(1000)
+  expect(plain(seen.at(-1)?.body)).toStartWith('◐ ') // a quarter turn a second, as the status line's mark
+  await clock.advance(500)
   await ui.drawn()
   expect(plain(seen.at(-1)?.body)).toStartWith('◓ ')
   expect(plain(seen.at(-1)?.body)).toContain(' 6m 34s · ')
+  await clock.advance(1000)
+  await ui.drawn()
+  expect(plain(seen.at(-1)?.body)).toStartWith('◑ ')
 
   agents = [{ ...AGENT, status: 'completed', taskStatus: 'completed' }]
-  await clock.advance(250)
+  await clock.advance(1000)
   const [drawn, lists] = [seen.length, asked]
   await clock.advance(2000)
   await ui.drawn()
