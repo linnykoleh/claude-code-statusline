@@ -130,6 +130,9 @@ def test_each_project_you_worked_in_lately_has_its_totals(tmp_path, monkeypatch)
     repo.mkdir()
     git(repo, "init", "-q")
     git(repo, "config", "user.email", "dev@example.com")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", datetime.fromtimestamp(now - 2 * 86400).isoformat())
+    git(repo, "commit", "-q", "--allow-empty", "-m", "before today")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
     for i in range(2):
         git(repo, "commit", "-q", "--allow-empty", "-m", f"change {i}")
     here = projects / "-code-payments-api"
@@ -143,7 +146,8 @@ def test_each_project_you_worked_in_lately_has_its_totals(tmp_path, monkeypatch)
     assert list(totals) == ["-code-payments-api"]  # not one you left more than 30 days ago
     mine = totals["-code-payments-api"]
     assert mine["cost"] == pytest.approx(3 * ONE_RESPONSE)  # its sessions and their subagents
-    assert (mine["sessions"], mine["worked"], mine["commits"]) == (2, 300, 2)
+    assert (mine["sessions"], mine["worked"], mine["commits"]) == (2, 300, 3)
+    assert mine["commits_today"] == 2  # the work line's: in this project only, since midnight
     assert mine["since"] == date.fromtimestamp(now - 3 * 86400).isoformat()
 
 
@@ -991,9 +995,8 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
         "generated": time.time(), "today": {"tokens": 1e6, "cost": 2.0}, "avg_day_cost": None,
         "last_30_days": {"tokens": 1e7, "cost": 20.0}, "last_6_months": {"tokens": 1e8, "cost": 200.0},
         "week": {"cost": 58.0}, "commits_week": {"commits": 9, "repos": 3},
-        "commits_today": {"commits": 1, "repos": 1},
         "projects": {"-code-p": {"tokens": 2e9, "cost": 868.0, "sessions": 15, "worked": 0, "since": "2026-12-02",
-                                 "commits": None}}}))
+                                 "commits": None, "commits_today": 1}}}))
     data = {"model": {"display_name": "Opus 5.5"}, "workspace": {"current_dir": str(claude_home)},
             "transcript_path": str(claude_home / "projects" / "-code-p" / f"{SID}.jsonl")}
 
@@ -1016,6 +1019,7 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
 
     _, shown = render(transcript_path=str(claude_home / "projects" / "-code-q" / f"{SID}.jsonl"))
     assert not any(line.startswith("Project") for line in shown)  # a project not counted: no section for it
+    assert "+0 −0" in shown  # nor its commits today: those of other projects are not counted
 
     monkeypatch.setenv("COLUMNS", "40")
     _, shown = render()

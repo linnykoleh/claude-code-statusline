@@ -48,7 +48,6 @@ def summarize(projects_dir: Path, cache_dir: Path, prices: Prices, now: Optional
         "last_6_months": period(months_ago(today, 6)),
         "week": period(monday),
         "burn": burn_rate(files, prices, now, limit_resets),
-        "commits_today": count_commits(repos, datetime.combine(today, datetime.min.time())),
         "commits_week": count_commits(repos, datetime.combine(monday, datetime.min.time())),
         "projects": project_totals(files, projects_dir, prices, now),
     }
@@ -57,7 +56,9 @@ def summarize(projects_dir: Path, cache_dir: Path, prices: Prices, now: Optional
 def project_totals(files: Dict[str, dict], projects_dir: Path, prices: Prices, now: float) -> Dict[str, dict]:
     """{project folder: its numbers} for the projects you worked in during the last 30 days, which is where a session
     can be open now: the tokens and cost of all its sessions and their subagents, how many sessions, how long Claude
-    worked on their prompts, since when its transcripts go back, and your commits in its repository since then."""
+    worked on their prompts, since when its transcripts go back, and your commits in its repository since then and
+    since midnight."""
+    midnight = datetime.combine(date.fromtimestamp(now), datetime.min.time())
     groups: Dict[str, List[Tuple[Path, dict]]] = {}
     for path, data in files.items():
         try:
@@ -85,6 +86,7 @@ def project_totals(files: Dict[str, dict], projects_dir: Path, prices: Prices, n
             "tokens": total_tokens(tokens), "cost": cost_of(tokens, prices), "sessions": len(sessions),
             "worked": sum(d.get("worked") or 0 for _, d in entries), "since": since,
             "commits": count_commits([top], datetime.fromisoformat(since))["commits"] if top else None,
+            "commits_today": count_commits([top], midnight)["commits"] if top else None,
         }
     return totals
 

@@ -352,8 +352,8 @@ def todos_line(todos: List[dict]) -> Optional[str]:
 
 def work_line(added: int, removed: int, commits_today: Optional[int], tokens: Optional[List[int]], files: int = 0,
               pr: Optional[dict] = None) -> str:
-    """Lines Claude and its agents changed in the project in this session and in how many files, your commits today,
-    the branch's pull request, and the session's tokens."""
+    """Lines Claude and its agents changed in the project in this session and in how many files, your commits in the
+    project today, the branch's pull request, and the session's tokens."""
     changed = f"{c(GREEN, f'+{added}')} {c(RED, f'−{removed}')}"
     if files:
         changed += dim(f" in {files} file{'' if files == 1 else 's'}")

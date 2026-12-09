@@ -173,17 +173,18 @@ def render_statusline(raw: str) -> int:
         add(render.agents_line(agents, frame, line_width()))
     if show["todos"] and state:
         add(render.todos_line(state["todos"]))
+    # the project's numbers over all its sessions; the work line takes its commits today from them
+    mine = (summary.get("projects") or {}).get(transcript.parent.name) if summary and transcript else None
     if show["work"]:
-        commits = summary["commits_today"]["commits"] if summary else None
         files = {}
         for changed in (state["files"] if state else {}), (found or {}).get("files") or {}:
             for path, counts in changed.items():
                 session.changed(files, path, counts)
         added, removed, count = project_changes(files, workspace.get("project_dir") or cwd)
-        add(render.work_line(added, removed, commits, state["tokens"] if state else None, count, data.get("pr")))
+        add(render.work_line(added, removed, (mine or {}).get("commits_today"), state["tokens"] if state else None,
+                             count, data.get("pr")))
     # under the session's own lines, the project's and then those of all projects, each under a line that names it,
     # the numbers set in from the title as a list
-    mine = (summary.get("projects") or {}).get(transcript.parent.name) if summary and transcript else None
     sections = [(f"Project {project}", [render.INDENT + render.project_line(mine)] if show["project"] and mine else []),
                 ("All projects", [render.INDENT + line for name, draw in (("usage", render.usage_line),
                                                                           ("week", render.week_line),

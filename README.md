@@ -31,8 +31,8 @@ curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/m
   The numbers match [ccusage](https://github.com/ryoppippi/ccusage).
 - **What Claude does now.** The running tools and subagents, the current todo, failed and refused tool calls, API
   errors, and hooks and MCP servers that failed.
-- **Your work.** Lines changed, commits today and this week in all your repositories, and the branch's pull request
-  with its review state.
+- **Your work.** Lines changed, your commits today in this project and this week in all your repositories, and the
+  branch's pull request with its review state.
 - **One command to install.** The computer needs only `curl`: the script brings Python and the rest. Plain Python, no
   dependencies; a run takes about 0.08 s.
 - **Stays on your machine.** It reads what Claude Code passes it, the transcripts and git. The only network request
@@ -197,7 +197,7 @@ API's answer or for a tool's result, such as a long test run.
 | Part | Means |
 |---|---|
 | `+97 −37 in 2 files` | the lines Claude and its subagents added and removed in this session, and in how many files: only files in the project's repository that git does not ignore, not what they write elsewhere for their own work, such as scripts in a scratchpad |
-| `3 commits today` | your commits today, in every repository you worked in, not only in this session |
+| `3 commits today` | your commits today in this project's repository, in all its sessions, not only in this one; left out when the project is not a git repository |
 | `PR #128 approved` | the branch's pull request (`MR !56` for a GitLab merge request) and its review state: approved green, changes requested red, pending and draft dim. A link to it |
 | `Tokens 1.9M (in 12k · out 210k · cache 1.7M)` | the tokens this session used: input, output, and the prompt cache (written and read) |
 
