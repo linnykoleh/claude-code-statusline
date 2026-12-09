@@ -2,9 +2,9 @@
 
 Claude Code runs `claude-code-statusline` and passes the session as JSON on stdin. It prints:
 
-  [Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
+  [Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40
   Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
-  ◐ #12 1m 12s · $0.42 │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×4 (1✗) │ ✓ Grep ×2
+  ◐ #12 1m 12s · $0.42 · out 42 tok/s │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×4 (1✗) │ ✓ Grep ×2
   Agents: ◐ Explore: Finding the retry code (1m 12s) · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
   ▸ Add the retry limit (2/5)
   +97 −37 in 4 files │ 3 commits today │ PR #12 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
@@ -141,27 +141,28 @@ def render_statusline(raw: str) -> int:
     if show["session"]:
         branch, dirty = git_status(cwd)
         duration = cost.get("total_duration_ms")
-        speed = session.speed(state, now) if state else None
         name = data.get("session_name")  # the name you gave it, else the one Claude made up
         title = name if isinstance(name, str) and name else state["title"] if state else ""
         effort = (data.get("effort") or {}).get("level")
         add(render.session_line((data.get("model") or {}).get("display_name") or "", project, branch, dirty,
                                 title, duration / 1000 if duration is not None else None,
-                                cost.get("total_cost_usd"), speed, cfg.get("issue_url", ""),
+                                cost.get("total_cost_usd"), cfg.get("issue_url", ""),
                                 effort=effort if isinstance(effort, str) else "",
                                 turn_effort=state["now"]["effort"] if busy else "",
                                 fast=data.get("fast_mode") is True,
                                 thinking=(data.get("thinking") or {}).get("enabled") is not False))
     if show["context"]:
         add(render.context_line(context_percent(window), limits.get("five_hour"), limits.get("seven_day"), now))
-    agents = cached_agents(transcript) if show["agents"] and transcript else None
+    # the subagents' summary also has the files they changed, for the work line
+    found = cached_agents(transcript) if (show["agents"] or show["work"]) and transcript else None
+    agents = found if show["agents"] else None
     # the working mark turns while Claude works, and the subagents' while one runs, also when the session waits
     turning = activity == "working" or bool(agents and agents.get("running"))
     frame = next_frame(transcript.stem, now) if transcript and turning else 0
     if show["tools"] and state:
         happened = state["now"]
         spent = prompt_cost(transcript.stem, turn["start"] if turn else None, cost.get("total_cost_usd"))
-        before = [render.turn_text(turn, spent, now, activity, frame),
+        before = [render.turn_text(turn, spent, now, activity, frame, session.speed(state)),
                   render.needs_you_text(activity),
                   render.waiting_text(turn, data.get("prompt_cache"), now) if activity == "waiting" else None,
                   render.skill_text(happened["skill"]) if busy else None]
@@ -174,9 +175,12 @@ def render_statusline(raw: str) -> int:
         add(render.todos_line(state["todos"]))
     if show["work"]:
         commits = summary["commits_today"]["commits"] if summary else None
-        add(render.work_line(cost.get("total_lines_added") or 0, cost.get("total_lines_removed") or 0, commits,
-                             state["tokens"] if state else None, len(state["files"]) if state else 0,
-                             data.get("pr")))
+        files = {}
+        for changed in (state["files"] if state else {}), (found or {}).get("files") or {}:
+            for path, counts in changed.items():
+                session.changed(files, path, counts)
+        added, removed, count = project_changes(files, workspace.get("project_dir") or cwd)
+        add(render.work_line(added, removed, commits, state["tokens"] if state else None, count, data.get("pr")))
     # under the session's own lines, the project's and then those of all projects, each under a line that names it,
     # the numbers set in from the title as a list
     mine = (summary.get("projects") or {}).get(transcript.parent.name) if summary and transcript else None
@@ -334,6 +338,45 @@ def git_status(cwd: str) -> Tuple[str, bool]:
         elif line and not line.startswith("#"):
             dirty = True
     return branch, dirty
+
+
+def project_changes(files: dict, folder: str) -> Tuple[int, int, int]:
+    """The lines added and removed, and the files, of the changes inside the project's git repository (inside its
+    folder, when it is not in one) that git does not ignore. What Claude and its agents write elsewhere for their own
+    work, as scripts in a scratchpad, is not a change to the project."""
+    if not folder or not files:
+        return 0, 0, 0
+    root = repo_root(folder)
+    inside: dict = {}
+    for path, lines in files.items():
+        real = os.path.realpath(os.path.join(folder, path))  # a path given relative is relative to the project
+        if os.path.commonpath([root, real]) == root:
+            session.changed(inside, real, lines)
+    if inside and os.path.exists(os.path.join(root, ".git")):
+        for path in git_ignored(root, list(inside)):
+            inside.pop(path, None)
+    return sum(a for a, _ in inside.values()), sum(r for _, r in inside.values()), len(inside)
+
+
+def repo_root(folder: str) -> str:
+    """The top of the git repository that holds folder: the nearest folder up with a .git (a folder, or a file in a
+    worktree or submodule). The folder itself when none has."""
+    start = top = os.path.realpath(folder)
+    while not os.path.exists(os.path.join(top, ".git")):
+        if os.path.dirname(top) == top:
+            return start
+        top = os.path.dirname(top)
+    return top
+
+
+def git_ignored(root: str, paths: List[str]) -> set:
+    """Those of the paths, all inside the repository at root, that git ignores; none when git cannot tell. A file git
+    tracks is never ignored. check-ignore only reads the ignore files and the index: it runs no program."""
+    try:
+        r = run_git(root, "check-ignore", "-z", "--stdin", timeout=GIT_TIMEOUT, stdin="\0".join(paths) + "\0")
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return {os.path.realpath(os.path.join(root, p)) for p in r.stdout.split("\0") if p} if r.returncode == 0 else set()
 
 
 def has_own_filters(cwd: str) -> bool:

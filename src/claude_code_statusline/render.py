@@ -159,7 +159,7 @@ def model_tag(model: str, effort: str = "", turn_effort: str = "", fast: bool = 
 
 
 def session_line(model: str, project: str, branch: str, dirty: bool, title: str, duration: Optional[float],
-                 cost: Optional[float], speed: Optional[float], issue_url: str = "", effort: str = "",
+                 cost: Optional[float], issue_url: str = "", effort: str = "",
                  turn_effort: str = "", fast: bool = False, thinking: bool = True) -> Optional[str]:
     parts: List[str] = []
     if model:
@@ -174,8 +174,6 @@ def session_line(model: str, project: str, branch: str, dirty: bool, title: str,
         parts.append(f"{dim('⏱')} {fmt_duration(duration, days=False)}")
     if cost is not None:
         parts.append(f"${cost:.2f}")  # with cents: a session costs dollars, not thousands
-    if speed:
-        parts.append(dim(f"out {speed:.0f} tok/s"))
     return SEP.join(parts) if parts else None
 
 
@@ -219,10 +217,11 @@ def tools_line(running: Dict[str, dict], counts: Dict[str, int], now: float, err
 
 
 def turn_text(turn: Optional[dict], cost: Optional[float], now: float, activity: str,
-              frame: int = 0) -> Optional[str]:
-    """What the session does, with the prompt it is about: how long the prompt took and what it cost. Marked as in
-    Claude Code Sessions: green and turning while Claude works (◐ #12 1m 12s · $0.42), pink while it needs you
-    (◉ #12 2m 5s · $0.42), blue when it waits for your next prompt (○ #12 52s · $0.31)."""
+              frame: int = 0, speed: Optional[float] = None) -> Optional[str]:
+    """What the session does, with the prompt it is about: how long the prompt took, what it cost and how fast its
+    last answer was written. Marked as in Claude Code Sessions: green and turning while Claude works
+    (◐ #12 1m 12s · $0.42 · out 42 tok/s), pink while it needs you (◉ #12 2m 5s · $0.42), blue when it waits for your
+    next prompt (○ #12 52s · $0.31)."""
     if activity == "working":
         mark = c(BRIGHT_GREEN, SPINNER[frame % len(SPINNER)])
     elif activity == "needs you":
@@ -237,6 +236,8 @@ def turn_text(turn: Optional[dict], cost: Optional[float], now: float, activity:
     text = f"#{turn['n']}" + (f" {fmt_duration(took, seconds=True)}" if took is not None else "")
     if cost is not None:
         text += f" · {fmt_usd(cost)}"
+    if speed:
+        text += f" · out {speed:.0f} tok/s"
     return f"{mark} {dim(text)}"
 
 
@@ -344,8 +345,8 @@ def todos_line(todos: List[dict]) -> Optional[str]:
 
 def work_line(added: int, removed: int, commits_today: Optional[int], tokens: Optional[List[int]], files: int = 0,
               pr: Optional[dict] = None) -> str:
-    """Lines Claude changed in this session and in how many files, your commits today, the branch's pull request, and
-    the session's tokens."""
+    """Lines Claude and its agents changed in the project in this session and in how many files, your commits today,
+    the branch's pull request, and the session's tokens."""
     changed = f"{c(GREEN, f'+{added}')} {c(RED, f'−{removed}')}"
     if files:
         changed += dim(f" in {files} file{'' if files == 1 else 's'}")

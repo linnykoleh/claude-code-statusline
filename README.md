@@ -113,9 +113,9 @@ and `~/.cache/claude-code-statusline`. The environment variables change likewise
 The picture above, line by line. In it, Claude works on the twelfth prompt of a session in `payments-api`:
 
 ```
-[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s
+[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40
 Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
-◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)
+◐ #12 1m 14s · $0.42 · out 42 tok/s │ ◐ Edit: refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)
 Agents: ◐ Explore: Finding the retry code (1m 13s) · 4 done │ Explore ×3, Plan ×2 │ 1.7M tok · $3.43
 ▸ Add the retry limit (2/5)
 +97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
@@ -135,7 +135,7 @@ the name of the line in brackets.
 
 ### This session
 
-**The session** (`session`): `[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s`
+**The session** (`session`): `[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40`
 
 | Part | Means |
 |---|---|
@@ -145,7 +145,6 @@ the name of the line in brackets.
 | `Refund retries` | the session's name: the one you gave it with `/rename`, else the one Claude made up |
 | `⏱ 2h 14m` | how long the session has been open |
 | `$12.40` | what the whole session has cost so far, at API list prices (see [Colours, cost and commits](#colours-cost-and-commits)) |
-| `out 42 tok/s` | how fast Claude wrote its last answer, in tokens per second; shown for two minutes after it |
 
 **Context and usage limits** (`context`): `Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week …`
 
@@ -155,11 +154,11 @@ the name of the line in brackets.
 | `5h ████░░░░░░░░░░ 28% (resets in 2h 45m)` | how much of your 5-hour usage limit is used, and when the window resets. Blue, yellow from 70 %, red from 90 %. Pro and Max plans only |
 | `Week █████░░░░░░░░░ 38% (resets in 3d 4h)` | the same for the weekly limit |
 
-**What Claude does now** (`tools`): `◐ #12 1m 14s · $0.42 │ ◐ Edit: refund.py │ ✗ Bash │ ✓ Read ×6`
+**What Claude does now** (`tools`): `◐ #12 1m 14s · $0.42 · out 42 tok/s │ ◐ Edit: refund.py │ ✗ Bash │ ✓ Read ×6`
 
 | Part | Means |
 |---|---|
-| `◐ #12 1m 14s · $0.42` | the session's state and the prompt it is about. The mark, as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): **◐ green, turning**: Claude is working. **◉ pink**, with `needs you`: Claude waits for your answer (a permission prompt, a question). **○ blue**: Claude is done and waits for your next prompt. `#12`: your twelfth prompt in this session. `1m 14s`: how long Claude has worked on it so far, and once it is done, how long it took. `$0.42`: what this prompt has cost (see [What a prompt costs](#what-a-prompt-costs)) |
+| `◐ #12 1m 14s · $0.42 · out 42 tok/s` | the session's state and the prompt it is about. The mark, as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): **◐ green, turning**: Claude is working. **◉ pink**, with `needs you`: Claude waits for your answer (a permission prompt, a question). **○ blue**: Claude is done and waits for your next prompt. `#12`: your twelfth prompt in this session. `1m 14s`: how long Claude has worked on it so far, and once it is done, how long it took. `$0.42`: what this prompt has cost (see [What a prompt costs](#what-a-prompt-costs)). `out 42 tok/s`: how fast Claude wrote its last answer to this prompt, in tokens per second |
 | `idle 3m · cache 2m` | while Claude waits for you: since when, and how long the prompt cache stays warm. `cache cold, next prompt +450k tok`: the cache has expired, so your next prompt writes the whole conversation to it again, which costs more |
 | `skill tdd` | the skill at work in this prompt |
 | `◐ Edit: refund.py` | the tools running now (at most two) and what they work on: a file, a pattern, a host. A shell command is not shown, only `Bash` |
@@ -187,7 +186,7 @@ out, so the tool counts go first.
 
 | Part | Means |
 |---|---|
-| `+97 −37 in 2 files` | the lines Claude added and removed in this session, and in how many files |
+| `+97 −37 in 2 files` | the lines Claude and its subagents added and removed in this session, and in how many files: only files in the project's repository that git does not ignore, not what they write elsewhere for their own work, such as scripts in a scratchpad |
 | `3 commits today` | your commits today, in every repository you worked in, not only in this session |
 | `PR #128 approved` | the branch's pull request (`MR !56` for a GitLab merge request) and its review state: approved green, changes requested red, pending and draft dim. A link to it |
 | `Tokens 1.9M (in 12k · out 210k · cache 1.7M)` | the tokens this session used: input, output, and the prompt cache (written and read) |
@@ -324,7 +323,7 @@ next prompt for a minute (`idle_prompt`) or when an MCP server asks you somethin
 
 - Claude Code runs `claude-code-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
 - Claude Code learns the usage limits from the API's answers, so a new session has none before its first request. The limits are your account's, the same in every session: the cache keeps the newest numbers any session has seen, and every session shows those, from its first second. A window that has reset since shows 0 %. Before Claude Code sends the first request, the context shows 0 % too.
-- The session's tools, todos, name, tokens and output speed come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
+- The session's tools, todos, name, tokens, output speed and changed files come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
 - The branch and the `*` come from a `git status` that takes no locks, so it does not get in the way of your own git commands. Programs that a repository's own config names are not run: no fsmonitor hook, filter or gpg, and with git 2.45 or later no fetch either. A `.git` that came with a download cannot get them run by the status line looking at the folder.
 - Usage over days and months comes from all transcripts (sessions and their subagents). They are read in the background at most every 5 minutes, and every minute when your 5-hour window has just renewed and has no burn rate yet; only files that changed are read again. The agents line refreshes every 5 seconds. Rendering reads the cached numbers, so it stays fast.
 - Everything stays on your machine. The only network request downloads the public price table, once a week.

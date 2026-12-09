@@ -178,13 +178,14 @@ def count_commits(repos: List[str], since: datetime) -> dict:
     return {"commits": total, "repos": active}
 
 
-def run_git(cwd: str, *args: str, timeout: float = 10) -> subprocess.CompletedProcess:
+def run_git(cwd: str, *args: str, timeout: float = 10, stdin: Optional[str] = None) -> subprocess.CompletedProcess:
     """git in cwd, without the programs that the repository's own config can name: an fsmonitor hook (status), gpg
     to check signatures (log), a fetch of what a partial clone lacks, or a bare repository planted in a cloned tree.
     The status line runs git in folders unasked, and a .git that came with a download must not get its programs run."""
     return subprocess.run(["git", "-c", "core.fsmonitor=", "-c", "log.showSignature=false",
                            "-c", "safe.bareRepository=explicit", "-C", cwd, *args],
-                          capture_output=True, text=True, timeout=timeout, env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+                          input=stdin, capture_output=True, text=True, timeout=timeout,
+                          env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
 
 
 def _git(cwd: str, *args: str) -> Optional[str]:

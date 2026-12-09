@@ -183,7 +183,10 @@ def test_agents_running_done_types_and_cost(tmp_path):
     transcript = write_jsonl(tmp_path / "p" / f"{SID}.jsonl", [])
     sub = transcript.with_suffix("") / "subagents"
     for name, kind, finished, ago in [("a1", "Explore", True, 30), ("a2", "Explore", None, 20), ("a3", "Plan", None, 5)]:
-        write_jsonl(sub / f"agent-{name}.jsonl", [assistant(f"m-{name}", now - ago)])
+        write_jsonl(sub / f"agent-{name}.jsonl", [
+            assistant(f"m-{name}", now - ago),
+            tool_use(f"w-{name}", "Write", now - ago, file_path="/code/notes.md", content="one\ntwo\n"),
+            tool_result(f"w-{name}", now - ago)])
         meta = {"agentType": kind, "description": f"Task {name}"} | ({"finished": finished} if finished else {})
         (sub / f"agent-{name}.meta.json").write_text(json.dumps(meta))
     (tmp_path / "cache").mkdir()
@@ -193,6 +196,7 @@ def test_agents_running_done_types_and_cost(tmp_path):
         ("Explore", "Task a2", 20), ("Plan", "Task a3", 5)]  # the running ones, oldest first
     assert dict(a["types"]) == {"Explore": 2, "Plan": 1}
     assert a["cost"] == pytest.approx(3 * ONE_RESPONSE)
+    assert a["files"] == {"/code/notes.md": [6, 0]}  # each of the three wrote it
     assert agents_summary(transcript, tmp_path / "cache", PRICES, now + 120)["running"] == 0
 
 
@@ -326,17 +330,30 @@ def test_session_keeps_what_went_wrong_in_the_turn(tmp_path):
     assert s["now"] == session.new_turn() and s["errors"] == {"Edit": 2}  # a new prompt starts afresh
 
 
-def test_session_counts_the_files_it_changed(tmp_path):
+def test_session_counts_the_lines_it_changed_in_each_file(tmp_path):
     base = 1_000_000.0
+    patch = {"filePath": "/x/api.py", "structuredPatch": [{"lines": [" keep", "-old", "+new", "+more"]}]}
+    created = {"type": "create", "filePath": "/x/new.py", "content": "1\n2\n3\n", "structuredPatch": []}
     t = write_jsonl(tmp_path / f"{SID}.jsonl", [
-        tool_use("t1", "Edit", base, file_path="/x/refund.py"), tool_result("t1", base + 1),
-        tool_use("t2", "Write", base + 2, file_path="/x/retry.py"), tool_result("t2", base + 3),
-        tool_use("t3", "Edit", base + 4, file_path="/x/refund.py"), tool_result("t3", base + 5),
-        tool_use("t4", "Edit", base + 6, file_path="/x/api.py"), tool_result("t4", base + 7, error=True),
-        tool_use("t5", "Read", base + 8, file_path="/x/models.py"), tool_result("t5", base + 9),
-        tool_use("t6", "NotebookEdit", base + 10, notebook_path="/x/a.ipynb"),  # no result yet
+        # without a patch, as in the transcript of a subagent: judged from the input
+        tool_use("t1", "Edit", base, file_path="/x/refund.py", old_string="a\nb\nc", new_string="a\nB\nc\nd"),
+        tool_result("t1", base + 1),
+        tool_use("t2", "Write", base + 2, file_path="/x/retry.py", content="one\ntwo\n"), tool_result("t2", base + 3),
+        tool_use("t3", "MultiEdit", base + 4, file_path="/x/refund.py",
+                 edits=[{"old_string": "x", "new_string": "y"}, {"old_string": "gone\n", "new_string": ""}]),
+        tool_result("t3", base + 5),
+        # with Claude Code's patch, as in the session's own transcript: exact, also for a Write over a file
+        tool_use("t4", "Write", base + 6, file_path="/x/api.py", content="keep\nnew\nmore\n"),
+        dict(tool_result("t4", base + 7), toolUseResult=patch),
+        tool_use("t5", "Write", base + 8, file_path="/x/new.py", content="1\n2\n3\n"),
+        dict(tool_result("t5", base + 9), toolUseResult=created),
+        tool_use("t6", "Edit", base + 10, file_path="/x/api.py", old_string="a", new_string="b"),
+        tool_result("t6", base + 11, error=True),  # failed: changed nothing
+        tool_use("t7", "Read", base + 12, file_path="/x/models.py"), tool_result("t7", base + 13),
+        tool_use("t8", "NotebookEdit", base + 14, notebook_path="/x/a.ipynb", new_source="x"),  # no result yet
     ])
-    assert session.read(t, SID)["files"] == ["/x/refund.py", "/x/retry.py"]
+    assert session.read(t, SID)["files"] == {"/x/refund.py": [3, 3], "/x/retry.py": [2, 0], "/x/api.py": [2, 1],
+                                             "/x/new.py": [3, 0]}
 
 
 def test_session_knows_the_skill_and_effort(tmp_path):
@@ -424,11 +441,15 @@ def test_session_speed_of_the_last_response(tmp_path):
         block(base + 4, "m1", 420), block(base + 10, "m1", 420),  # 420 tokens in 10 s
     ])
     s = session.read(t, SID)
-    assert session.speed(s, base + 11) == pytest.approx(42.0)
-    assert session.speed(s, base + 10 + 600) is None  # the last response is long over
+    assert session.speed(s) == pytest.approx(42.0)
     with t.open("a") as f:
         f.write(json.dumps(tool_result("t1", base + 20)) + "\n" + json.dumps(block(base + 25, "m2", 1000)) + "\n")
-    assert session.speed(session.read(t, SID, s), base + 26) == pytest.approx(200.0)  # timed from the tool result
+    s = session.read(t, SID, s)
+    assert session.speed(s) == pytest.approx(200.0)  # timed from the tool result
+    with t.open("a") as f:
+        f.write(json.dumps(prompt(base + 600, n=2)) + "\n")
+    assert session.speed(session.read(t, SID, s)) is None  # a new prompt: no answer to it yet
+
 
 
 def test_session_tasks_follow_the_ids_claude_code_gives_them(tmp_path):
@@ -474,11 +495,11 @@ def test_small_token_counts_and_durations():
 
 def test_session_line_links_the_issue_key_in_the_branch():
     line = render.session_line("Opus 5.5", "payments-api", "PAY-512-refund-retries", True, "Refund retries",
-                               2 * 3600 + 14 * 60, 12.4, 42.3, "https://tracker.test/browse/{key}")
-    assert plain(line) == "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 42 tok/s"
+                               2 * 3600 + 14 * 60, 12.4, "https://tracker.test/browse/{key}")
+    assert plain(line) == "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40"
     assert "https://tracker.test/browse/PAY-512" in line
-    assert plain(render.session_line("Sonnet 4.6", "notes", "", False, "", None, None, None)) == "[Sonnet 4.6] │ notes"
-    assert "⏱ 25h 27m" in plain(render.session_line("", "", "", False, "", 25 * 3600 + 27 * 60, None, None))
+    assert plain(render.session_line("Sonnet 4.6", "notes", "", False, "", None, None)) == "[Sonnet 4.6] │ notes"
+    assert "⏱ 25h 27m" in plain(render.session_line("", "", "", False, "", 25 * 3600 + 27 * 60, None))
 
 
 def test_context_line_colours_by_how_full_it_is():
@@ -585,6 +606,9 @@ def test_while_claude_waits_the_line_tells_since_when_and_how_long_the_cache_sta
     now = 1_000_000.0
     done = {"n": 12, "start": now - 900, "busy": False, "end": now - 180, "took": 52}
     assert plain(render.turn_text(done, 0.31, now, "waiting")) == "○ #12 52s · $0.31"
+    # after what the prompt cost, how fast its last answer was written, as dim as the rest
+    with_speed = render.turn_text(done, 0.31, now, "waiting", speed=42.3)
+    assert plain(with_speed) == "○ #12 52s · $0.31 · out 42 tok/s" and style(with_speed, "out 42 tok/s") == DIMMED
     assert plain(render.waiting_text(done, None, now)) == "idle 3m"
     warm = {"warm": True, "ttl": "5m", "expires_at": now + 125, "recache_tokens_if_cold": 450_000}
     assert plain(render.waiting_text(done, warm, now)) == "idle 3m · cache 2m"
@@ -623,7 +647,7 @@ def test_the_model_shows_its_effort_and_modes():
     assert plain(raised) == "[Opus 5.5 max·turn fast no think]" and style(raised, "max·turn") == {("33",)}
     assert plain(render.model_tag("Opus 5.5", "max", "max")) == "[Opus 5.5 max]"  # the turn runs at the session's
     line = render.session_line("Opus 5.5", "payments-api", "main", False, "Make every refund idempotent across providers",
-                               60, 1.0, None, effort="xhigh")
+                               60, 1.0, effort="xhigh")
     assert plain(line) == "[Opus 5.5 xhigh] │ payments-api git:(main) │ Make every refund idempotent… │ ⏱ 1m │ $1.00"
 
 
@@ -714,7 +738,7 @@ def test_long_text_is_cut_so_that_what_follows_it_stays_visible():
     long = "Make every refund idempotent across all the payment providers and the ledger\nand more"
     line = plain(render.todos_line([{"content": long, "status": "in_progress"}]))
     assert line.endswith("(0/1)") and "\n" not in line and "…" in line and len(line) < 70
-    session = plain(render.session_line("Opus", "p", "feature/" + "x" * 80, False, long, 60, None, None))
+    session = plain(render.session_line("Opus", "p", "feature/" + "x" * 80, False, long, 60, None))
     assert "…" in session and session.endswith("⏱ 1m") and len(session) < 120
 
 
@@ -722,7 +746,7 @@ def test_escape_sequences_in_transcripts_folders_and_branches_are_shown_not_run(
     hostile = "x\x1b]52;c;cHduZWQ=\x07\x1b[2J\x9b2J\x00y"  # set the clipboard, clear the screen (also as one C1 byte)
     now = time.time()
     lines = [
-        render.session_line(hostile, hostile, hostile, True, hostile, 60, 1.0, None),
+        render.session_line(hostile, hostile, hostile, True, hostile, 60, 1.0),
         render.tools_line({"t1": {"name": hostile, "target": hostile, "start": iso(now)}}, {hostile: 2}, now),
         render.agents_line({"running": 1, "done": 0, "types": [[hostile, 1]], "tokens": 1, "cost": 1.0,
                             "active": [{"type": hostile, "description": hostile, "start": now}]}, now),
@@ -781,10 +805,9 @@ def test_numbers_are_as_dim_as_their_labels():
 
 
 def test_the_session_line_keeps_its_time_and_cost_bright():
-    line = render.session_line("Opus 5.5", "claude-code-statusline", "main", False, "", 26 * 3600 + 20 * 60, 213.53,
-                               110)
+    line = render.session_line("Opus 5.5", "claude-code-statusline", "main", False, "", 26 * 3600 + 20 * 60, 213.53)
     assert style(line, "26h 20m") == style(line, "$213.53") == UNSTYLED
-    assert style(line, "⏱") == style(line, "out 110 tok/s") == DIMMED
+    assert style(line, "⏱") == DIMMED
 
 
 # --- rendering everything ---
@@ -812,19 +835,18 @@ def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch
     (claude_home / "cache").mkdir()
     data = {"model": {"display_name": "Opus 5.5"}, "session_id": SID, "transcript_path": str(transcript),
             "workspace": {"current_dir": str(repo), "project_dir": str(repo)},
-            "cost": {"total_cost_usd": 12.4, "total_duration_ms": 8_040_000, "total_lines_added": 97,
-                     "total_lines_removed": 37},
+            "cost": {"total_cost_usd": 12.4, "total_duration_ms": 8_040_000},
             "context_window": {"used_percentage": 61, "context_window_size": 200_000},
             "rate_limits": {"five_hour": {"used_percentage": 28, "resets_at": now + 9930},
                             "seven_day": {"used_percentage": 38, "resets_at": now + 273_630}}}
     assert cli.render_statusline(json.dumps(data)) == 0
     assert [plain(line) for line in capsys.readouterr().out.splitlines()] == [
-        "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40 │ out 33 tok/s",
+        "[Opus 5.5] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40",
         "Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m)"
         " │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)",
         "◐ Edit: refund.py │ ✓ Read ×1",
         "▸ Add the retry limit (0/1)",
-        "+97 −37 │ Tokens 6k (in 10 · out 100 · cache 6k)",
+        "+0 −0 │ Tokens 6k (in 10 · out 100 · cache 6k)",  # the edit has no result yet
     ]
     assert (claude_home / "cache" / "sessions" / f"{SID}.json").exists()  # the next update reads only what is new
 
@@ -833,19 +855,59 @@ def test_render_draws_every_line_from_claude_codes_data(claude_home, monkeypatch
     assert len(capsys.readouterr().out.splitlines()) == 2
 
 
+def test_work_line_counts_only_the_changes_in_the_project(claude_home, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    repo, scratch = claude_home / "payments-api", claude_home / "scratchpad"
+    (repo / "src").mkdir(parents=True)
+    git(repo, "init", "-q")
+    (repo / ".gitignore").write_text("build/\n")
+    now = time.time()
+    transcript = write_jsonl(claude_home / "projects" / "p" / f"{SID}.jsonl", [
+        tool_use("t1", "Edit", now - 9, file_path=f"{repo}/src/refund.py", old_string="a", new_string="b\nc"),
+        tool_result("t1", now - 8),
+        tool_use("t2", "Write", now - 7, file_path=f"{scratch}/probe.py", content="x\n" * 1300),  # Claude's own
+        tool_result("t2", now - 6),
+        tool_use("t3", "Write", now - 5, file_path=f"{repo}/build/звіт.js", content="x\n" * 40),  # git ignores it
+        tool_result("t3", now - 4),
+    ])
+    agent = write_jsonl(transcript.with_suffix("") / "subagents" / "workflows" / "wf_1" / "agent-a1.jsonl", [
+        tool_use("s1", "Write", now - 3, file_path=f"{repo}/src/retry.py", content="one\ntwo\nthree\n"),
+        tool_result("s1", now - 2),
+        tool_use("s2", "Edit", now - 3, file_path=f"{scratch}/probe.py", old_string="x", new_string="y"),
+        tool_result("s2", now - 2),
+    ])
+    agent.with_name("agent-a1.meta.json").write_text(json.dumps({"agentType": "workflow-subagent", "finished": True}))
+    (claude_home / "cache").mkdir()
+    cli.refresh_agents(transcript)
+    data = {"session_id": SID, "transcript_path": str(transcript),
+            "workspace": {"current_dir": str(repo / "src"), "project_dir": str(repo)},
+            "cost": {"total_lines_added": 1314, "total_lines_removed": 1}}  # Claude Code counts the scratchpad too
+
+    def work_line():
+        cli.render_statusline(json.dumps(data))
+        return [line for line in map(plain, capsys.readouterr().out.splitlines()) if line.startswith("+")]
+
+    assert work_line() == ["+5 −1 in 2 files"]  # src/refund.py +2 −1 and the agent's src/retry.py +3
+    (claude_home / "config.json").write_text(json.dumps({"lines": {"agents": False}}))
+    assert work_line() == ["+5 −1 in 2 files"]  # the agents' changes count also with their line hidden
+    data["workspace"] = {"current_dir": str(scratch), "project_dir": str(scratch)}
+    (scratch / "probe.py").parent.mkdir()
+    assert work_line() == ["+1301 −1 in 1 file"]  # a folder outside git is the project itself
+
+
 def test_render_follows_a_prompt_from_start_to_waiting(claude_home, monkeypatch, capsys):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.delenv("COLUMNS", raising=False)
     (claude_home / "cache" / "sessions").mkdir(parents=True)
     now = time.time()
-    records = [prompt(now - 60, n=3), tool_use("t1", "Edit", now - 50, file_path="/x/refund.py"),
+    records = [prompt(now - 60, n=3), tool_use("t1", "Edit", now - 50, file_path=f"{claude_home}/refund.py",
+                                              old_string="1\n2\n3", new_string="\n".join("abcdefghijkl")),
                tool_result("t1", now - 49), tool_use("t2", "Bash", now - 40, command="npm test")]
     transcript = write_jsonl(claude_home / "projects" / "p" / f"{SID}.jsonl", [assistant("m0", now - 120)])
     data = {"model": {"display_name": "Opus 5.5"}, "session_id": SID, "transcript_path": str(transcript),
             "session_name": "Refund retries", "effort": {"level": "xhigh"}, "thinking": {"enabled": True},
             "workspace": {"current_dir": str(claude_home), "project_dir": str(claude_home)},
-            "cost": {"total_cost_usd": 1.00, "total_duration_ms": 600_000, "total_lines_added": 12,
-                     "total_lines_removed": 3},
+            "cost": {"total_cost_usd": 1.00, "total_duration_ms": 600_000},
             "pr": {"number": 12, "url": "https://github.com/o/r/pull/12", "review_state": "pending"}}
 
     def lines(**changes):
@@ -885,7 +947,6 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
         "projects": {"-code-p": {"tokens": 2e9, "cost": 868.0, "sessions": 15, "worked": 0, "since": "2026-12-02",
                                  "commits": None}}}))
     data = {"model": {"display_name": "Opus 5.5"}, "workspace": {"current_dir": str(claude_home)},
-            "cost": {"total_lines_added": 12, "total_lines_removed": 3},
             "transcript_path": str(claude_home / "projects" / "-code-p" / f"{SID}.jsonl")}
 
     def render(**changes):
@@ -895,7 +956,7 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
 
     out, shown = render()
     widest = max(len(line) for line in shown if not line.startswith("─"))
-    i = shown.index("+12 −3 │ 1 commit today")
+    i = shown.index("+0 −0 │ 1 commit today")
     assert shown[i + 1] == "\u2800"  # a row that looks empty: Claude Code would drop an empty one
     project_rule = f"Project {claude_home.name} "
     assert shown[i + 2] == project_rule + "─" * (widest - len(project_rule))
@@ -925,7 +986,7 @@ def test_titled_lines_part_the_session_its_project_and_all_projects(claude_home,
 
     (claude_home / "config.json").write_text(json.dumps({"lines": {"project": False, "all_projects": False}}))
     _, shown = render()
-    assert shown[-1] == "+12 −3 │ 1 commit today"  # both off: the session's lines end it, with no gap after them
+    assert shown[-1] == "+0 −0 │ 1 commit today"  # both off: the session's lines end it, with no gap after them
 
 
 def test_the_branch_stays_when_git_status_is_slow(tmp_path, monkeypatch):

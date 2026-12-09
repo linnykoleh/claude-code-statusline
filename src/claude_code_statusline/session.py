@@ -1,6 +1,6 @@
 """What the current session is doing, from its transcript: the tools it runs and has run, its todo list, the name it
-got with /rename, the tokens it used, how fast its last response was written, the files it changed,
-and the prompt it works on: since when, and what went wrong in it.
+got with /rename, the tokens it used, how fast its last response was written, the files it changed and the lines it
+added and removed in each, and the prompt it works on: since when, and what went wrong in it.
 
 A transcript only grows, so it is read from where the previous read stopped; the state of each session is kept in the
 cache folder.
@@ -8,20 +8,20 @@ cache folder.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from claude_code_statusline.usage import parse_ts, tokens_of
 
-STATE_VERSION = 4
+STATE_VERSION = 5
 CHUNK = 4 << 20  # bytes read at a time
 SEEN_KEEP = 64  # recent responses remembered across reads: one response is often logged in several records
 TARGET_LEN = 40
-FILES_KEEP = 1000  # files changed that a session remembers; past that the count stops growing
-SPEED_FRESH = 120  # seconds after its last response that a session's output speed is still shown
+FILES_KEEP = 1000  # files changed that a session remembers; past that new files are not counted
 CREATED = re.compile(r"^Task #(\S+) created successfully")
 # shown on the agents and todos lines instead
 NOT_TOOLS = {"Task", "Agent", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"}
@@ -33,7 +33,7 @@ NOT_PROMPTS = ("<command-", "<local-command-", "<task-notification", "<system-re
 def new_state() -> dict:
     return {"version": STATE_VERSION, "offset": 0, "running": {}, "counts": {}, "todos": [], "task_ids": {},
             "creating": {}, "title": "", "tokens": [0, 0, 0, 0], "seen": [], "prev_ts": None, "last": None,
-            "turn": None, "errors": {}, "files": [], "mcp_ok": [], "now": new_turn()}
+            "turn": None, "errors": {}, "files": {}, "mcp_ok": [], "now": new_turn()}
 
 
 def new_turn() -> dict:
@@ -75,11 +75,11 @@ def read(transcript: Path, session_id: str, state: Optional[dict] = None) -> dic
     return state
 
 
-def speed(state: dict, now: float) -> Optional[float]:
-    """Output tokens per second of the session's last response, while it is recent: its tokens over the time from
-    the record before it (the prompt or a tool result) to its last record."""
+def speed(state: dict) -> Optional[float]:
+    """Output tokens per second of the last response to the current prompt: its tokens over the time from the record
+    before it (the prompt or a tool result) to its last record."""
     last = state.get("last")
-    if not last or last.get("start") is None or now - last["end"] > SPEED_FRESH:
+    if not last or last.get("start") is None:
         return None
     took = last["end"] - last["start"]
     return last["out"] / took if took >= 1 else None
@@ -178,9 +178,50 @@ def tool_use(state: dict, block: dict, ts: Optional[str]) -> None:
         state["running"][tool_id] = {"name": name, "target": target(name, inp), "start": ts}
         path = inp.get("file_path") or inp.get("notebook_path")
         if name in EDIT_TOOLS and isinstance(path, str) and path:
-            state["running"][tool_id]["file"] = path
+            state["running"][tool_id].update(file=path, lines=edit_lines(name, inp))
         if name == "Skill" and isinstance(inp.get("skill"), str):
             state["now"]["skill"] = inp["skill"]
+
+
+def edit_lines(name: str, inp: dict) -> List[int]:
+    """The lines an edit adds and removes, judged from what it was asked to write: the transcripts of subagents carry
+    no patch. A Write counts all its lines as added, for what it replaced, if anything, is not known."""
+    if name == "Write":
+        return [len(text(inp.get("content")).splitlines()), 0]
+    if name == "NotebookEdit":
+        return [0 if inp.get("edit_mode") == "delete" else len(text(inp.get("new_source")).splitlines()), 0]
+    edits = inp.get("edits") if name == "MultiEdit" else [inp]
+    added = removed = 0
+    for edit in edits if isinstance(edits, list) else []:
+        if isinstance(edit, dict):
+            old, new = text(edit.get("old_string")).splitlines(), text(edit.get("new_string")).splitlines()
+            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+                if tag != "equal":
+                    added, removed = added + j2 - j1, removed + i2 - i1
+    return [added, removed]
+
+
+def patch_lines(result, path: str) -> Optional[List[int]]:
+    """The lines an edit added and removed, from the patch Claude Code logs with its result in the session's own
+    transcript: exact, also for a Write over a file. None without one."""
+    if not isinstance(result, dict) or result.get("filePath") != path or not isinstance(result.get("structuredPatch"), list):
+        return None
+    lines = [line for hunk in result["structuredPatch"] if isinstance(hunk, dict)
+             for line in hunk.get("lines") or [] if isinstance(line, str)]
+    if not lines and result.get("type") == "create":  # a new file comes with no patch, only its content
+        return [len(text(result.get("content")).splitlines()), 0]
+    return [sum(line.startswith("+") for line in lines), sum(line.startswith("-") for line in lines)]
+
+
+def changed(files: dict, path: str, lines: List[int]) -> None:
+    if path in files:
+        files[path] = [files[path][0] + lines[0], files[path][1] + lines[1]]
+    elif len(files) < FILES_KEEP:
+        files[path] = list(lines)
+
+
+def text(value) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def task_index(state: dict, task_id) -> Optional[int]:
@@ -209,6 +250,7 @@ def user(state: dict, rec: dict) -> None:
         n = n if isinstance(n, int) else (turn["n"] + 1 if turn else 1)
         state["turn"] = {"n": n, "start": ts, "busy": True, "end": None, "took": None}
         state["now"] = new_turn()
+        state["last"] = None  # the speed shown is that of a response to this prompt
     elif starter and state["turn"]:
         state["turn"]["busy"] = True  # an agent's message or a task notification: Claude works on the prompt again
     elif rec.get("interruptedMessageId") or text_of(content).startswith(INTERRUPTED):
@@ -226,8 +268,9 @@ def user(state: dict, rec: dict) -> None:
                     state["errors"][name] = state["errors"].get(name, 0) + 1
                     if not denied:  # a refused call is shown as refused, not as failed
                         state["now"]["failed"] = {"name": name, "target": done.get("target") or ""}
-                elif done.get("file") and done["file"] not in state["files"] and len(state["files"]) < FILES_KEEP:
-                    state["files"].append(done["file"])
+                elif done.get("file"):
+                    lines = patch_lines(rec.get("toolUseResult"), done["file"]) or done.get("lines") or [0, 0]
+                    changed(state["files"], done["file"], lines)
             created = state["creating"].pop(block.get("tool_use_id"), None)
             if created is not None:
                 m = CREATED.match(result_text(block))

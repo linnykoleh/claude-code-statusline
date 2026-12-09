@@ -84,8 +84,7 @@ def build(root: Path, now: float):
         "effort": {"level": "xhigh"}, "thinking": {"enabled": True},
         "pr": {"number": 128, "url": "https://github.com/example/payments-api/pull/128", "review_state": "approved"},
         "cwd": repo, "workspace": {"current_dir": repo, "project_dir": repo},
-        "cost": {"total_cost_usd": 12.40, "total_duration_ms": (2 * 3600 + 14 * 60) * 1000,
-                 "total_lines_added": 97, "total_lines_removed": 37},
+        "cost": {"total_cost_usd": 12.40, "total_duration_ms": (2 * 3600 + 14 * 60) * 1000},
         "context_window": {"context_window_size": 200_000, "used_percentage": 61, "total_output_tokens": 420},
         "rate_limits": {"five_hour": {"used_percentage": 28, "resets_at": now + 2 * 3600 + 45 * 60 + 30},
                         "seven_day": {"used_percentage": 38, "resets_at": now + 3 * 86400 + 4 * 3600 + 30}},
@@ -191,7 +190,10 @@ def session(folder: Path, repo: Path, now: float) -> Path:
                                                                "tests/test_refund.py", "README.md")]
             + [("Bash", {"command": c}) for c in ("git status", "pytest -q", "git diff", "pytest tests -q")]
             + [("Grep", {"pattern": p}) for p in ("retry", "refund_id")]
-            + [("Edit", {"file_path": f"{repo}/{f}"}) for f in ("retry.py", "api.py")])
+            # +97 −37 in the two files: each edit replaces old lines with new ones
+            + [("Edit", {"file_path": f"{repo}/{f}", "old_string": "\n".join(f"old {i}" for i in range(old)),
+                         "new_string": "\n".join(f"new {i}" for i in range(new))})
+               for f, old, new in (("retry.py", 20, 60), ("api.py", 17, 37))])
     for i, (name, inp) in enumerate(done):
         records += [use(f"d{i}", name, 900 - i * 55, **inp), result(f"d{i}", 890 - i * 55)]
     started = prompt_time(now)
