@@ -306,27 +306,34 @@ def tool_name(name: str) -> str:
     return printable(name.rsplit("__", 1)[-1] if name.startswith("mcp__") else name)
 
 
-def agents_line(a: dict, now: Optional[float] = None, frame: int = 0) -> str:
-    """The subagents: the one running longest, marked yellow and turning as the session's working mark does, how many
-    more run and are done, their types, and what they spent."""
-    now = time.time() if now is None else now
-    head: List[str] = []
-    active = a.get("active") or []
-    mark = c(YELLOW, SPINNER[frame % len(SPINNER)])
-    if active:
-        first = active[0]
-        what = f"{dim(':')} {clip(first['description'], 40)}" if first.get("description") else ""
-        since = dim(f" ({fmt_duration(now - first['start'], seconds=True)})") if first.get("start") else ""
-        head.append(f"{mark} {c(BLUE, printable(first.get('type') or 'agent'))}{what}{since}")
-        if a["running"] > 1:
-            head.append(c(YELLOW, f"+{a['running'] - 1} running"))
-    elif a["running"]:
-        head.append(f"{mark} " + c(YELLOW, f"{a['running']} running"))
-    done = dim(f"{a['done']} done")
-    status = f"{' '.join(head)} {dim('·')} {done}" if head else done
-    types = dim(", ").join(f"{c(BLUE, printable(name))} {dim(f'×{n}')}" for name, n in a["types"])
-    spent = dim(f"{fmt_tokens(a['tokens'])} tok · {fmt_usd(a['cost'])}")
-    return f"{dim('Agents:')} {status}{SEP}{types}{SEP}{spent}"
+def agents_line(a: dict, frame: int = 0, width: Optional[int] = None) -> str:
+    """The subagents: how many run and of which types, marked yellow and turning as the session's working mark does,
+    how many are done, what they all spent, and the types of all of them. Claude Code lists each running one under the
+    prompt, with what it does and for how long, so none is named here. What does not fit the width goes from the
+    types at the end, so that what they spent stays."""
+    status = dim(f"{a['done']} done")
+    if a.get("running"):
+        kinds = a.get("running_types") or []
+        running = f"{a['running']} running"
+        head = f"{c(YELLOW, SPINNER[frame % len(SPINNER)])} {c(YELLOW, running)}"
+        if kinds:
+            head += f"{dim(':')} {type_list(kinds, 2)}"
+        status = f"{head} {dim('·')} {status}"
+    parts = [status, dim(f"{fmt_tokens(a['tokens'])} tok · {fmt_usd(a['cost'])}")]
+    types = a.get("types") or []
+    for shown in range(len(types), 0, -1):
+        line = f"{dim('Agents:')} {SEP.join(parts + [type_list(types, shown)])}"
+        if not width or visible_len(line) <= width:
+            return line
+    return f"{dim('Agents:')} {SEP.join(parts)}"
+
+
+def type_list(types: List[list], shown: int) -> str:
+    """Agent types with how many of each (none for one), the first few, and how many types more: Explore ×3, Plan +2
+    is Explore three times, Plan once and two other types."""
+    names = dim(", ").join(c(BLUE, printable(name)) + (f" {dim(f'×{n}')}" if n > 1 else "") for name, n in types[:shown])
+    more = len(types) - shown
+    return names + (f" {dim(f'+{more}')}" if more > 0 else "")
 
 
 def todos_line(todos: List[dict]) -> Optional[str]:

@@ -11,7 +11,7 @@ week and over months.
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 
-![claude-code-statusline in a terminal: model, effort, branch and session time; context and usage limit bars; what the session does, the prompt it works on, running, failed and finished tools; a running subagent; the current todo; lines changed, commits, the pull request and tokens; the project over all its sessions; usage today, over 30 days and 6 months; commits this week; the burn rate](demo/statusline.png)
+![claude-code-statusline in a terminal: model, effort, branch and session time; context and usage limit bars; what the session does, the prompt it works on, running, failed and finished tools; how many subagents run and of which types; the current todo; lines changed, commits, the pull request and tokens; the project over all its sessions; usage today, over 30 days and 6 months; commits this week; the burn rate; under it, the running agents with their token graph, context, cost and time](demo/statusline.png)
 
 *Made-up data. Lines with nothing to show are left out, and every line can be turned off.*
 
@@ -116,7 +116,7 @@ The picture above, line by line. In it, Claude works on the twelfth prompt of a 
 [Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40
 Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
 ◐ #12 1m 14s · $0.42 · out 42 tok/s │ ◐ Edit: refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)
-Agents: ◐ Explore: Finding the retry code (1m 13s) · 4 done │ Explore ×3, Plan ×2 │ 1.7M tok · $3.43
+Agents: ◐ 3 running: Explore ×2, Plan · 2 done │ 1.7M tok · $3.43 │ Explore ×3, Plan ×2
 ▸ Add the retry limit (2/5)
 +97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
 
@@ -126,12 +126,18 @@ All projects ──────────────────────�
   Today 21M tok · $36 (1.5× avg)  │  Last 30 days 516M tok · $723  │  Last 6 months 3B tok · $4.2k
   This week: 9 commits · 3 repos · $59
   Burn $11/h → ~$59 by 13:00
+
+⏺ main
+◯ ◐ Explore  Reading refund.py for the retry loop                     ▂▃▅▇█▆▄▅ · ctx 31% · $0.42 · 1m 12s · ↓ 62k
+◯ ◐ Explore  Grepping the refund handlers                                ▁▂▂▄▃▅▆▄ · ctx 24% · $0.31 · 58s · ↓ 48k
+◯ ◐ Plan  Weighing a cap of three retries                             ▄▅▆▅▃▄▅▆ · ctx 57% · $0.66 · 2m 5s · ↓ 114k
 ```
 
 It has three parts. The first six lines are about **this session**. Under a blank row, `Project payments-api` sums up
 **all sessions in this project**, and `All projects` sums up **all your sessions in every project**. An item shows only
 when it has something to say, and `lines` in the [settings](#settings) turns whole lines off: each heading below gives
-the name of the line in brackets.
+the name of the line in brackets. Under the status line, Claude Code lists the agents that run, from `main` down; the
+[agent rows mod](#agent-rows) adds what each one costs and how it moves.
 
 ### This session
 
@@ -170,14 +176,18 @@ the name of the line in brackets.
 `✗`, `⊘` and `⚠` stay until your next prompt. When the line is wider than the terminal, the parts at its end are left
 out, so the tool counts go first.
 
-**Subagents** (`agents`): `Agents: ◐ Explore: Finding the retry code (1m 13s) · 4 done │ Explore ×3, Plan ×2 │ 1.7M tok · $3.43`
+**Subagents** (`agents`): `Agents: ◐ 3 running: Explore ×2, Plan · 2 done │ 1.7M tok · $3.43 │ Explore ×3, Plan ×2`
 
 | Part | Means |
 |---|---|
-| `◐ Explore: Finding the retry code (1m 13s)` | the subagent running now: its type, what it does, for how long. The yellow mark turns while subagents run, also when the session itself waits. `+1 running`: how many more run |
-| `4 done` | how many subagents have finished |
-| `Explore ×3, Plan ×2` | the session's subagents by type |
-| `1.7M tok · $3.43` | the tokens they used and what they cost |
+| `◐ 3 running: Explore ×2, Plan` | how many subagents run now, and of which types. The yellow mark turns while they run, also when the session itself waits; with the [agent rows mod](#agent-rows) each running agent under the prompt turns its own. Claude Code lists each of them there, with what it does and for how long, so the line does not repeat that |
+| `2 done` | how many subagents have finished |
+| `1.7M tok · $3.43` | the tokens they all used and what they cost |
+| `Explore ×3, Plan ×2` | the session's subagents by type. When the line is too wide, the last types go first: `Explore ×3 +1` |
+
+A subagent runs until Claude Code marks it finished, or until a workflow's journal says it ended. Otherwise its
+transcript tells: one that wrote in the last minute runs, and so, for up to 15 minutes, does one that waits for the
+API's answer or for a tool's result, such as a long test run.
 
 **Todos** (`todos`): `▸ Add the retry limit (2/5)`: the todo Claude is working on, and how many of the list are done.
 `✓ All done` when the list is finished.
@@ -217,6 +227,35 @@ the lines under it count all your sessions in every project.
 | `Last 30 days 516M tok · $723`, `Last 6 months 3B tok · $4.2k` | the same over the last 30 days and the last 6 months |
 | `This week: 9 commits · 3 repos · $59` | your commits since Monday, in how many repositories, and the cost since Monday |
 | `Burn $11/h → ~$59 by 13:00` | the cost per hour in the current window of your 5-hour limit, the one the `5h` bar counts, and where it will end up when that window resets at 13:00. Without a Pro or Max plan there is no limit, and the window is guessed as `ccusage blocks --active` guesses it, from the full hour |
+
+### Agent rows
+
+Claude Code lists each running agent under the prompt, with its type, what it does, how long it has run and its
+tokens. The optional mod in [`mod/`](mod) redraws those rows with more of what an agent does:
+
+`◯ ◐ Explore  Reading refund.py for the retry loop      ▂▃▅▇█▆▄▅ · ctx 31% · $0.42 · 1m 12s · ↓ 62k`
+
+| Part | Means |
+|---|---|
+| `◯ ◐` | Claude Code's own mark of the row, then the mod's, yellow and turning while the agent runs; a row of an agent that does not run has none |
+| `Explore  Reading refund.py for the retry loop` | the agent's type, and what it does now as Claude Code sums it up |
+| `▂▃▅▇█▆▄▅` | how its tokens grew, a reading every 5 seconds, the last 8: a flat line is an agent that waits for a tool or has stopped |
+| `ctx 31%` | how full its context is: yellow from 50 %, red from 80 % |
+| `$0.42` | what the agent has cost |
+| `1m 12s` | how long it has run; a finished agent keeps the time it ended at |
+| `↓ 62k` | its tokens, as Claude Code counts them |
+
+On a narrow terminal the summary is cut first, then the graph, the tokens, the context and the cost go, and the time
+stays. Install it from a clone, for all your sessions:
+
+```bash
+claude plugin install agent-rows --marketplace /path/to/claude-code-statusline/mod --scope user
+```
+
+Claude Code reads it from that folder, so `/reload-plugins` picks up a `git pull`. To remove it:
+`claude plugin uninstall agent-rows@cc-statusline --scope user && claude plugin marketplace remove cc-statusline`.
+Mods use Claude Code's plugin API, which is in early access and may change between releases; where the mod cannot
+draw a row (the desktop app, VS Code, the mobile apps), Claude Code's own row stays.
 
 ### What a prompt costs
 
@@ -360,9 +399,12 @@ mise install          # uv
 mise run test         # or: uv run --group dev pytest -q
 echo '{}' | uv run claude-code-statusline
 uv run python demo/make_demo.py   # redraw demo/statusline.png on made-up data (needs Google Chrome or Chromium)
+claude plugin validate mod && claude plugin test mod   # the agent rows mod
 ```
 
 Bump `__version__` in `src/claude_code_statusline/__init__.py` with each release: the installer then prints the version
 change, and `uv tool upgrade` picks it up without `--reinstall`.
 
-Code in `src/claude_code_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `session.py` follows the current session, `agents.py` its subagents, `render.py` the text and colours, `cli.py` rendering, background refreshes and install.
+Code in `src/claude_code_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `session.py` follows the current session, `agents.py` its subagents, `render.py` the text and colours, `cli.py` rendering, background refreshes and install. The agent rows mod is `mod/hooks/register.ts`. The
+demo draws its rows by hand, as the mod runs only inside Claude Code: keep `AGENT_ROWS` in `demo/make_demo.py` in step
+with it.

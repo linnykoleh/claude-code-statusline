@@ -35,7 +35,8 @@ CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Appl
 # the terminal: One Dark colours, as in the claude-code-sessions demo
 PALETTE = {31: "#e06c75", 32: "#98c379", 33: "#e5c07b", 34: "#61afef", 35: "#c678dd", 36: "#56b6c2",
            # of the 256 colours (38;5;N, kept here as 1000 + N): the marks of what the session does
-           1041: "#00d75f", 1075: "#5fafff", 1213: "#ff87ff"}
+           1041: "#00d75f", 1075: "#5fafff", 1213: "#ff87ff",
+           1246: "#949494"}  # Claude Code's own list of agents
 BG, FG = "#1e1f29", "#d6d6d6"
 
 
@@ -48,10 +49,11 @@ def main() -> None:
         stdin, env = build(root, now)
         run(["refresh"], env)
         run(["refresh-agents", stdin["transcript_path"]], env)
-        text = run([], env, json.dumps(stdin))
+        lines = run([], env, json.dumps(stdin)).rstrip("\n").split("\n")
+        lines += agent_rows(lines)
         page = root / "statusline.html"
-        page.write_text(to_page(text.rstrip("\n").split("\n")))
-        screenshot(chrome, page, out, text)
+        page.write_text(to_page(lines))
+        screenshot(chrome, page, out, "\n".join(lines))
     print(f"{out} ({out.stat().st_size // 1024} KB)")
 
 
@@ -216,14 +218,41 @@ def subagents(transcript: Path, now: float) -> None:
     usage = {"input_tokens": 40, "output_tokens": 9000, "cache_creation_input_tokens": 30_000,
              "cache_creation": {"ephemeral_1h_input_tokens": 30_000}, "cache_read_input_tokens": 320_000}
     folder = transcript.with_suffix("") / "subagents"
-    agents = [("a1", "Explore", "Finding the retry code", None, 72), ("a2", "Explore", "Listing the refund paths", True, 1900),
-              ("a3", "Explore", "Reading the payment tests", True, 1500), ("a4", "Plan", "Planning the retry limit", True, 1200),
+    agents = [("a1", "Explore", "Finding the retry code", None, 72), ("a2", "Explore", "Listing the refund paths", None, 58),
+              ("a3", "Explore", "Reading the payment tests", True, 1500), ("a4", "Plan", "Planning the retry limit", None, 125),
               ("a5", "Plan", "Planning idempotent refunds", True, 700)]
     for name, kind, what, finished, ago in agents:
         meta = {"agentType": kind, "description": what} | ({"finished": True} if finished else {})
         (folder).mkdir(parents=True, exist_ok=True)
         (folder / f"agent-{name}.meta.json").write_text(json.dumps(meta))
         write_jsonl(folder / f"agent-{name}.jsonl", [response(i, now - ago + i * 20, SID, Path("/"), usage) for i in range(1)])
+
+
+# the running agents as Claude Code lists them under the prompt with the agent-rows mod (mod/): its progress summary,
+# how its tokens grew, how full its context is, what it cost, how long it has run, its tokens
+AGENT_ROWS = [("Explore", "Reading refund.py for the retry loop", "▂▃▅▇█▆▄▅", 31, "$0.42", "1m 12s", "62k"),
+              ("Explore", "Grepping the refund handlers", "▁▂▂▄▃▅▆▄", 24, "$0.31", "58s", "48k"),
+              ("Plan", "Weighing a cap of three retries", "▄▅▆▅▃▄▅▆", 57, "$0.66", "2m 5s", "114k")]
+
+
+SPINNER_FRAMES = "◐◓◑"  # each running agent's yellow mark, caught as it turns
+
+
+def agent_rows(lines) -> list:
+    """Claude Code's list of agents under the status line: its own `main` row, then a row for each running agent, each
+    behind Claude Code's bullet and drawn as the mod draws it, with its turning mark, right-aligned to the status
+    line's width. Written out
+    here: the mod runs inside Claude Code, not in this script."""
+    width = max(len(SGR.sub("", OSC8.sub("", line))) for line in lines)
+    grey, reset = "\x1b[38;5;246m", "\x1b[0m"
+    rows = ["", f"\x1b[1m⏺ main{reset}"]
+    for (kind, label, spark, ctx, cost, took, tokens), mark in zip(AGENT_ROWS, SPINNER_FRAMES):
+        ctx_color = "\x1b[31m" if ctx >= 80 else "\x1b[33m" if ctx >= 50 else "\x1b[2m"
+        right = f"{spark} · ctx {ctx}% · {cost} · {took} · ↓ {tokens}"
+        pad = width - 2 - len(f"{mark} {kind}  {label}") - len(right)
+        rows.append(f"{grey}◯ {reset}\x1b[33m{mark}{reset} \x1b[34m{kind}{reset}{grey}  {label}{' ' * pad}{reset}"
+                    f"\x1b[2m{spark} · ctx{reset} {ctx_color}{ctx}%{reset}\x1b[2m · {cost} · {took} · ↓ {tokens}{reset}")
+    return rows
 
 
 # --- running claude-code-statusline and photographing it ---

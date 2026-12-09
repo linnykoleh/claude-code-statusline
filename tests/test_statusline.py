@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -192,12 +193,47 @@ def test_agents_running_done_types_and_cost(tmp_path):
     (tmp_path / "cache").mkdir()
     a = agents_summary(transcript, tmp_path / "cache", PRICES, now)
     assert (a["running"], a["done"]) == (2, 1)  # a1 says finished; a2 and a3 wrote seconds ago
-    assert [(x["type"], x["description"], int(now - x["start"])) for x in a["active"]] == [  # whole seconds
-        ("Explore", "Task a2", 20), ("Plan", "Task a3", 5)]  # the running ones, oldest first
+    assert dict(a["running_types"]) == {"Explore": 1, "Plan": 1}
     assert dict(a["types"]) == {"Explore": 2, "Plan": 1}
     assert a["cost"] == pytest.approx(3 * ONE_RESPONSE)
     assert a["files"] == {"/code/notes.md": [6, 0]}  # each of the three wrote it
     assert agents_summary(transcript, tmp_path / "cache", PRICES, now + 120)["running"] == 0
+
+
+def test_an_agent_that_waits_for_a_tool_or_the_api_still_runs(tmp_path):
+    now = time.time()
+    transcript = write_jsonl(tmp_path / "p" / f"{SID}.jsonl", [])
+    sub = transcript.with_suffix("") / "subagents"
+
+    def agent(name, records, quiet, **meta):
+        log = write_jsonl(sub / f"agent-{name}.jsonl", records)
+        os.utime(log, (now - quiet, now - quiet))
+        (sub / f"agent-{name}.meta.json").write_text(json.dumps({"agentType": "Explore", **meta}))
+
+    agent("tests", [tool_use("b1", "Bash", now - 300, command="pytest")], 300)  # a five-minute test run
+    agent("asks", [tool_result("b2", now - 200), {"type": "api-request", "agentId": "asks"}], 200)  # a long answer
+    agent("quiet", [tool_result("b3", now - 300)], 300)  # got its result and never went on: it was stopped
+    agent("gone", [tool_use("b4", "Bash", now - 1200, command="make")], 1200)  # longer than any tool may take
+    agent("done", [tool_use("b5", "Bash", now - 5, command="ls")], 5, finished=True)
+    assert agents_summary(transcript, tmp_path, PRICES, now)["running"] == 2
+
+
+def test_a_workflows_agents_end_by_its_journal(tmp_path):
+    now = time.time()
+    transcript = write_jsonl(tmp_path / "p" / f"{SID}.jsonl", [])
+    run = transcript.with_suffix("") / "subagents" / "workflows" / "wf_1"
+    for name in ("a1", "a2", "a3"):
+        write_jsonl(run / f"agent-{name}.jsonl", [assistant(f"m-{name}", now - 5)])
+        (run / f"agent-{name}.meta.json").write_text(json.dumps({"agentType": "workflow-subagent"}))
+    write_jsonl(run / "journal.jsonl", [{"type": "launched"}] + [
+        {"type": "started", "agentId": name} for name in ("a1", "a2", "a3")] + [
+        {"type": "result", "agentId": "a1"}, {"type": "failed", "agentId": "a2"}])
+    a = agents_summary(transcript, tmp_path, PRICES, now)
+    assert (a["running"], a["done"]) == (1, 2)
+    state = transcript.with_suffix("") / "workflows" / "wf_1.json"
+    state.parent.mkdir()
+    state.write_text(json.dumps({"status": "killed"}))  # the whole workflow is over, whatever its journal says
+    assert agents_summary(transcript, tmp_path, PRICES, now)["running"] == 0
 
 
 # --- the session: tools, todos, name, tokens ---
@@ -709,18 +745,30 @@ def test_the_tools_line_fits_the_terminal_claude_code_reports(monkeypatch):
         assert cli.line_width() is None
 
 
-def test_agents_line_names_the_running_agent():
-    now = time.time()
-    a = {"running": 2, "done": 4, "types": [["Explore", 3], ["Plan", 2]], "tokens": 1_800_000, "cost": 4.2,
-         "active": [{"type": "Explore", "description": "Finding the retry code", "start": now - 72}]}
-    assert plain(render.agents_line(a, now)) == (
-        "Agents: ◐ Explore: Finding the retry code (1m 12s) +1 running · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20")
-    line = render.agents_line(a, now, frame=1)
-    assert plain(line).startswith("Agents: ◓ Explore:") and style(line, "◓") == {("33",)}  # it turns, in yellow
-    a.update(active=[])
-    assert plain(render.agents_line(a, now, frame=2)).startswith("Agents: ◑ 2 running · 4 done")
-    a.update(running=0, active=[])
-    assert plain(render.agents_line(a, now)) == "Agents: 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20"
+def test_agents_line_counts_the_running_ones_by_type():
+    # Claude Code lists each running agent under the prompt, with what it does and for how long: the line does not
+    a = {"running": 4, "done": 16, "running_types": [["general-purpose", 3], ["Explore", 1]], "tokens": 81e6,
+         "cost": 12.4, "types": [["workflow-subagent", 13], ["general-purpose", 4], ["Explore", 3]]}
+    assert plain(render.agents_line(a)) == ("Agents: ◐ 4 running: general-purpose ×3, Explore · 16 done │ 81M tok · $12"
+                                            " │ workflow-subagent ×13, general-purpose ×4, Explore ×3")
+    line = render.agents_line(a, frame=1)
+    assert style(line, "◓") == style(line, "4 running") == {("33",)}  # it turns, in yellow
+    a.update(running_types=[["Explore", 2], ["Plan", 1], ["general-purpose", 1]])
+    assert plain(render.agents_line(a)).startswith("Agents: ◐ 4 running: Explore ×2, Plan +1 · 16 done")
+    a.update(running=0, running_types=[])
+    assert plain(render.agents_line(a)) == (
+        "Agents: 16 done │ 81M tok · $12 │ workflow-subagent ×13, general-purpose ×4, Explore ×3")
+    assert plain(render.agents_line({**a, "running": 1})).startswith("Agents: ◐ 1 running · 16 done")  # an old cache
+
+
+def test_agents_line_fits_the_width_by_its_types_and_keeps_what_they_spent():
+    a = {"running": 4, "done": 16, "running_types": [["general-purpose", 4]], "tokens": 81e6, "cost": 12.4,
+         "types": [["workflow-subagent", 13], ["general-purpose", 4], ["Explore", 3]]}
+    full = plain(render.agents_line(a))
+    for width, end in [(len(full), "Explore ×3"), (len(full) - 1, "general-purpose ×4 +1"),
+                       (95, "workflow-subagent ×13 +2"), (70, "81M tok · $12")]:
+        line = plain(render.agents_line(a, width=width))
+        assert line.endswith(end) and (len(line) <= width or end == "81M tok · $12"), (width, line)
 
 
 def test_todos_line():
@@ -749,7 +797,7 @@ def test_escape_sequences_in_transcripts_folders_and_branches_are_shown_not_run(
         render.session_line(hostile, hostile, hostile, True, hostile, 60, 1.0),
         render.tools_line({"t1": {"name": hostile, "target": hostile, "start": iso(now)}}, {hostile: 2}, now),
         render.agents_line({"running": 1, "done": 0, "types": [[hostile, 1]], "tokens": 1, "cost": 1.0,
-                            "active": [{"type": hostile, "description": hostile, "start": now}]}, now),
+                            "running_types": [[hostile, 1]]}),
         render.todos_line([{"content": hostile, "status": "in_progress"}]),
         render.model_tag(hostile, hostile, hostile + "2"), render.skill_text(hostile),
         render.failure_text({"name": hostile, "target": hostile}), render.denied_text({hostile: 1}),
@@ -798,7 +846,7 @@ def test_numbers_are_as_dim_as_their_labels():
         assert style(line, plain(line)) == DIMMED, plain(line)
     agents = render.agents_line({"running": 0, "done": 33, "types": [["workflow-subagent", 33]], "tokens": 260e6,
                                  "cost": 153.0})
-    assert style(agents, "Agents: 33 done") == style(agents, "×33 │ 260M tok · $153") == DIMMED
+    assert style(agents, "Agents: 33 done │ 260M tok · $153 │") == style(agents, "×33") == DIMMED
     work = render.work_line(3909, 236, 24, [538, 677_000, 0, 126_500_000])
     assert style(work, "24 commits today") == style(work, "Tokens 127M (in 538 · out 677k · cache 126M)") == DIMMED
     assert style(work, "+3909") == {("32",)} and style(work, "−236") == {("31",)}

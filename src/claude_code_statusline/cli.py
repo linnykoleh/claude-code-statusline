@@ -5,7 +5,7 @@ Claude Code runs `claude-code-statusline` and passes the session as JSON on stdi
   [Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40
   Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
   ◐ #12 1m 12s · $0.42 · out 42 tok/s │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×4 (1✗) │ ✓ Grep ×2
-  Agents: ◐ Explore: Finding the retry code (1m 12s) · 4 done │ Explore ×3, Plan ×2 │ 1.8M tok · $4.20
+  Agents: ◐ 1 running: Explore · 4 done │ 1.8M tok · $4.20 │ Explore ×3, Plan ×2
   ▸ Add the retry limit (2/5)
   +97 −37 in 4 files │ 3 commits today │ PR #12 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
 
@@ -170,7 +170,7 @@ def render_statusline(raw: str) -> int:
                  render.alarms_text(happened)]
         add(render.tools_line(state["running"], state["counts"], now, state["errors"], before, after, line_width()))
     if agents:
-        add(render.agents_line(agents, now, frame))
+        add(render.agents_line(agents, frame, line_width()))
     if show["todos"] and state:
         add(render.todos_line(state["todos"]))
     if show["work"]:
