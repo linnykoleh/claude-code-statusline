@@ -227,11 +227,25 @@ async function readAgents($: $): Promise<void> {
 
 /** The session's effort (what Claude Code also gives hooks and Bash as CLAUDE_EFFORT), fast mode, thinking, theme. */
 async function readModelSettings($: $): Promise<void> {
-  effort = (await $.env.get('CLAUDE_EFFORT').catch(() => undefined)) ?? ''
+  // CLAUDE_EFFORT is not always there: keep the level last read, else the one settings.json starts sessions at
+  const level = await $.env.get('CLAUDE_EFFORT').catch(() => undefined)
+  if (level) effort = level
+  else if (!effort && where) effort = await settingsEffort($, where)
   const rows = await $.config.list().catch(() => [])
   fast = rows.find(r => r.key === 'fast')?.value === true
   thinking = rows.find(r => r.key === 'thinking')?.value !== false
   light = /light/i.test(String(rows.find(r => r.key === 'theme')?.value ?? ''))
+}
+
+/** The effort level Claude Code's own settings start a session at; empty when they name none. */
+async function settingsEffort($: $, p: Paths): Promise<string> {
+  try {
+    const level = JSON.parse((await $.fs.read(`${p.claude}/settings.json`)) as string).effortLevel
+
+    return typeof level === 'string' ? level : ''
+  } catch {
+    return ''
+  }
 }
 
 async function readSettings($: $, p: Paths): Promise<Settings> {

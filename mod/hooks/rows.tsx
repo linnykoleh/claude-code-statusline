@@ -90,8 +90,10 @@ export function fitParts(parts: Part[], width: number, sep: Seg = SEP): Part[] {
 
 function modelTag(s: Snapshot): Part {
   const out: Part = [paint('claude', printable(s.model), { bold: true })]
-  if (s.turnEffort && s.turnEffort !== s.effort) out.push(paint('warning', ` ${printable(s.turnEffort)}·turn`))
-  else if (s.effort) out.push(paint('claude', ` ${printable(s.effort)}`))
+  // the turn's own effort, in yellow, only where it is known to differ from the session's: a skill or ultrathink
+  // raised it for this turn (max·turn)
+  if (s.turnEffort && s.effort && s.turnEffort !== s.effort) out.push(paint('warning', ` ${printable(s.turnEffort)}·turn`))
+  else if (s.effort || s.turnEffort) out.push(paint('claude', ` ${printable(s.effort || s.turnEffort)}`))
   if (s.fast) out.push(paint('warning', ' fast'))
   if (!s.thinking) out.push(dim(' no think'))
 
@@ -135,6 +137,8 @@ const CAP_L = '\ue0b6'
 const CAP_R = '\ue0b4'
 const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', skills: '\uf02d' }
 const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
+// after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
+const AFTER_ICON = '  '
 const PILL_CELLS = 8 // a pill's bar: 12.5 % a cell, any use lights one
 type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
 const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
@@ -175,11 +179,11 @@ function cachePill(s: Snapshot): Part {
   const left = cache.expiresAt !== undefined ? cache.expiresAt - s.now : null
   if (cache.warm && left !== null && left > 0) {
     const soon = left < 60_000
-    const text = `${ICON.cache} ${fmtDuration(left / 1000)}`
+    const text = `${ICON.cache}${AFTER_ICON}${fmtDuration(left / 1000)}`
 
     return pill(tint[soon ? 'amber' : 'teal'], [soon ? paint('warning', text) : dim(text)])
   }
-  const cold: Part = [paint('warning', `${ICON.cache} cold`)]
+  const cold: Part = [paint('warning', `${ICON.cache}${AFTER_ICON}cold`)]
   if (cache.recache && cache.recache > 0) cold.push(dim(` · +${fmtTokens(cache.recache)} tok`))
 
   return pill(tint.amber, cold)
@@ -198,7 +202,7 @@ function agentsPill(s: Snapshot): Part {
 
 /** The skills the session loaded, by count. */
 function skillsPill(s: Snapshot): Part {
-  return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills} ${s.skills}`)]) : []
+  return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)]) : []
 }
 
 export function gaugesRow(s: Snapshot): Row {
@@ -207,7 +211,7 @@ export function gaugesRow(s: Snapshot): Row {
   if (s.context !== null) {
     const p = s.context
     const icon = p < 50 ? ICON.sun : p < 80 ? ICON.cloud : ICON.storm
-    pills.push(pill(tint[contextTint(p)], [paint(contextColor(p), `${icon} `), ...bar(p / 100, contextColor(p)), paint(contextColor(p), ` ${Math.round(p)}%`)]))
+    pills.push(pill(tint[contextTint(p)], [paint(contextColor(p), `${icon}${AFTER_ICON}`), ...bar(p / 100, contextColor(p)), paint(contextColor(p), ` ${Math.round(p)}%`)]))
   }
   for (const limit of s.limits) {
     const p = limit.percent
