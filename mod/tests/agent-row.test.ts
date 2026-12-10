@@ -42,7 +42,7 @@ function rows(on: On, agents: () => AgentInfo[] = () => [AGENT]) {
 }
 
 async function draw($: Engine, props: Row, surface: RenderSurface = 'terminal') {
-  return $.ui.mount({ plugin: 'agent-rows', surface, component: 'AgentRow', requestId: props.id, props })
+  return $.ui.mount({ plugin: 'statusline', surface, component: 'AgentRow', requestId: props.id, props })
 }
 
 test('a running row: yellow mark, type, first line of the label, and the right side aligned to the edge', async ($, on) => {
@@ -66,31 +66,21 @@ test('a running row: yellow mark, type, first line of the label, and the right s
   await ui.unmount()
 })
 
-test('while it runs the mark turns and the seconds tick; the timer stops when no agent runs', async ($, on) => {
+test('while it runs the mark turns a quarter a second and the seconds tick', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  let agents = [AGENT]
-  let asked = 0
-  const seen = rows(on, () => (asked++, agents))
+  const seen = rows(on)
   const ui = await draw($, ROW)
 
   await clock.advance(500)
-  await ui.drawn()
-  expect(plain(seen.at(-1)?.body)).toStartWith('◐ ') // a quarter turn a second, as the status line's mark
+  await ui.redraw(ROW)
+  expect(plain(seen.at(-1)?.body)).toStartWith('◐ ')
   await clock.advance(500)
-  await ui.drawn()
+  await ui.redraw(ROW)
   expect(plain(seen.at(-1)?.body)).toStartWith('◓ ')
   expect(plain(seen.at(-1)?.body)).toContain(' 6m 34s · ')
   await clock.advance(1000)
-  await ui.drawn()
+  await ui.redraw(ROW)
   expect(plain(seen.at(-1)?.body)).toStartWith('◑ ')
-
-  agents = [{ ...AGENT, status: 'completed', taskStatus: 'completed' }]
-  await clock.advance(1000)
-  const [drawn, lists] = [seen.length, asked]
-  await clock.advance(2000)
-  await ui.drawn()
-  expect(seen.length).toBe(drawn)
-  expect(asked).toBe(lists)
   await ui.unmount()
 })
 

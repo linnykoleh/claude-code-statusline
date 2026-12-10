@@ -1,0 +1,184 @@
+import type { On, RenderElement, RenderPropsOf } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+import { buildRows, plainRow } from '../hooks/rows'
+import type { Snapshot } from '../hooks/rows'
+import { prettyModel } from '../hooks/register'
+import { dailyBars, totalsColumns } from '../hooks/panel'
+
+const NOW = Date.parse('2026-12-10T12:00:00')
+// a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
+const [L, R] = ['\ue0b6', '\ue0b4']
+const [SUN, CLOUD, CACHE, AGENTS, SKILLS] = ['\uf185', '\uf0c2', '\uf254', '\uf0c0', '\uf02d']
+const pillOf = (text: string) => `${L}${text}${R}`
+const SNAP: Snapshot = {
+  now: NOW, frame: 0, model: 'Opus 5.5', effort: 'xhigh', fast: false, thinking: true, light: false, turnEffort: '', project: 'payments-api',
+  branch: 'PAY-512-refund-retries', dirty: true, issueUrl: 'https://jira/browse/{key}', title: 'Refund retries',
+  elapsedMs: 8_040_000, cost: 12.4, context: 61,
+  limits: [{ label: '5h', percent: 28, resetsAt: NOW + 9_900_000 }, { label: 'Week', percent: 38, resetsAt: NOW + 274_000_000 }],
+  activity: 'working', turn: { n: 12, start: NOW - 73_000, busy: true, end: null, took: null }, promptCost: 0.42, speed: 42,
+  cache: null,
+  running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
+  counts: { Read: 6, Bash: 5, Edit: 2 }, errors: { Bash: 1 },
+  happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
+  todos: [{ content: 'Read', status: 'completed', active: '' }, { content: 'Add the retry limit', status: 'in_progress', active: '' }],
+  added: 97, removed: 37, files: 2, commitsToday: 3, pr: { number: 128, url: 'https://github.com/o/r/pull/128', state: 'approved', kind: 'pr' },
+  totals: {
+    generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 5e8, cost: 745 },
+    last6m: { tokens: 3e9, cost: 4200 }, week: { tokens: 9e7, cost: 85 },
+    burn: { perHour: 11, projected: 56, ends: Date.parse('2026-12-10T18:00:00') }, daily: [], projects: {},
+  },
+  projectTotals: { tokens: 998e6, cost: 1340, sessions: 60, worked: 6480, since: '2026-06-12', cwd: '/r', commits: 5 },
+  weekCommits: { commits: 9, repos: 3 },
+}
+
+const lines = (s: Snapshot, columns: number, maxRows = 5) => buildRows(s, columns, maxRows).map(r => plainRow(r, columns))
+
+test('five rows on a wide screen: identity with time and cost at the edge, pills, now, work, totals', () => {
+  const rows = lines(SNAP, 160)
+  expect(rows.length).toBe(5)
+  expect(rows[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries')
+  expect(rows[0]).toEndWith('⏱ 2h 14m  $12.40')
+  expect(rows[0]!.length).toBe(160)
+  expect(rows[1]).toBe([
+    pillOf(`${CLOUD} █████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h'),
+    pillOf(`${AGENTS} 5 · ◐ 3 running · $3.43`), pillOf(`${SKILLS} 2`),
+  ].join(' '))
+  expect(rows[2]).toStartWith('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)')
+  expect(rows[3]).toBe('+97 −37 in 2 files · 3 commits today · PR #128 approved │ ▸ Add the retry limit (1/2)')
+  expect(rows[4]).toBe('Project $1.3k · 60 sessions · 1h 48m with Claude · 5 commits │ Today $36 (1.5× avg) │ Week $85 · 9 commits · 3 repos │ Burn $11/h → ~$56 by 18:00')
+})
+
+test('on 80 columns every row fits, parts going from the end', () => {
+  for (const row of lines(SNAP, 80)) expect([...row].length).toBeLessThanOrEqual(80)
+  const rows = lines(SNAP, 80)
+  expect(rows[3]).toBe('+97 −37 in 2 files · 3 commits today · PR #128 approved')
+  expect(rows[1]).toBe([pillOf(`${CLOUD} █████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h')].join(' '))
+})
+
+test('a short window keeps the first rows; nothing changed is still +0 −0', () => {
+  expect(lines(SNAP, 160, 2).length).toBe(2)
+  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null, skills: 0 }
+  expect(lines(quiet, 160)[3]).toBe('+0 −0')
+})
+
+test('a new session without totals, transcript or limits still draws who and where', () => {
+  const fresh: Snapshot = {
+    ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
+    speed: null, running: [], counts: {}, errors: {}, happened: null, agents: null, todos: [], added: 0, removed: 0,
+    files: 0, commitsToday: null, pr: null, totals: null, projectTotals: null, weekCommits: null, skills: 0,
+  }
+  const rows = lines(fresh, 120)
+  expect(rows.length).toBe(3)
+  expect(rows[0]).toMatch(/^Opus 5\.5 xhigh │ payments-api +⏱ 2h 14m  \$0\.00$/)
+  expect(rows[0]!.length).toBe(120)
+  expect(rows.slice(1)).toEqual([pillOf(`${SUN} ░░░░░░░░ 0%`), '+0 −0'])
+})
+
+test('waiting: idle time on row 3, and a pill for the prompt cache: how long it stays warm, or what a cold one costs', () => {
+  const waiting: Snapshot = {
+    ...SNAP, activity: 'waiting', running: [], turn: { n: 12, start: NOW - 120_000, busy: false, end: NOW - 60_000, took: 52_000 },
+    cache: { warm: false, recache: 180_000 }, happened: null,
+  }
+  expect(lines(waiting, 200)[2]).toStartWith('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ ✓ Read ×6')
+  expect(lines(waiting, 200)[1]).toContain(` ${pillOf(`${CACHE} cold · +180k tok`)} `)
+  const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
+  expect(lines(warm, 200)[1]).toContain(` ${pillOf(`${CACHE} 59m`)} `)
+})
+
+test('model ids read as names', () => {
+  expect([prettyModel('claude-opus-5-5'), prettyModel('claude-sonnet-4-5-20250929[1m]'), prettyModel('Opus 5.5')])
+    .toEqual(['Opus 5.5', 'Sonnet 4.5 1M', 'Opus 5.5'])
+})
+
+// --- the hook itself, as the engine runs it ---
+
+const flat = (node: unknown): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(flat).join('')
+  const el = node as RenderElement & { children?: unknown }
+
+  return el && typeof el === 'object' ? flat(el.children ?? []) : ''
+}
+
+function engine(on: On) {
+  on('session.id', () => ({ value: 'sid' }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'idle' } } }))
+  on('session.root', () => ({ value: '/work/payments-api' }))
+  on('session.cwd', () => ({ value: '/work/payments-api' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: NOW - 60_000, context: { window: 200_000, tokens: 40_000, percent: 20 }, cost: { usd: 0.5 },
+      rateLimits: [{ kind: 'five_hour', percentUsed: 10, resetsAt: new Date(NOW + 3_600_000).toISOString() }],
+    },
+  }))
+  on('config.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: [] }))
+  on('env.get', () => ({ value: undefined }))
+  on('fs.read', () => ({ value: '' }))
+  on('fs.list', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+}
+
+test('the StatusLine hook draws the rows under the prompt from what the engine says', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on)
+  const props: RenderPropsOf['StatusLine'] = { text: null, isManaged: false, isWorking: false, maxRows: 5, columns: 100 }
+  const ui = await $.ui.mount({ plugin: 'statusline', surface: 'terminal', component: 'StatusLine', requestId: 'status', props })
+  const tree = await ui.drawn()
+  const text = flat(tree)
+  expect(await ui.keepsBeneath()).toBe(false) // the mod is the status line: nothing beneath is drawn with it
+  expect(text).toContain('Opus 5.5')
+  expect(text).toContain('payments-api')
+  expect(text).toContain('⏱ 1m')
+  expect(text).toContain('$0.50')
+  expect(text).toContain(pillOf(`${SUN} ██░░░░░░ 20%`))
+  expect(text).toContain(pillOf('5h █░░░░░░░ 10% · 1h 0m'))
+  expect(text).toContain('+0 −0')
+  await ui.unmount()
+})
+
+test('where the organization draws the status line, the mod leaves it alone', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on)
+  const props: RenderPropsOf['StatusLine'] = { text: 'managed', isManaged: true, isWorking: false, maxRows: 5, columns: 100 }
+  const ui = await $.ui.mount({ plugin: 'statusline', surface: 'terminal', component: 'StatusLine', requestId: 'status', props })
+  expect(flat(await ui.drawn())).not.toContain('Opus')
+  await ui.unmount()
+})
+
+test('the Totals button above the prompt opens the panel with each period, and closes it again', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on)
+  const props: RenderPropsOf['AbovePrompt'] = {
+    hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 150,
+    scroll: { offset: 0, bodyRows: 9, totalRows: 1 } as never, view: {} as never,
+  }
+  const ui = await $.ui.mount({ plugin: 'statusline', surface: 'terminal', component: 'AbovePrompt', requestId: 'band', props })
+  expect(await ui.find({ key: 'totals' })).toBeDefined()
+  expect(flat(await ui.drawn())).toBe('') // the button alone: its label is a prop
+  await ui.press({ key: 'totals' })
+  await ui.redraw(props)
+  const open = flat(await ui.drawn())
+  expect(open).toContain('session')
+  expect(open).toContain('$0.50')
+  expect(open).toContain('still counting') // the first count of all transcripts is not done yet
+  await ui.press({ key: 'totals' })
+  await ui.redraw(props)
+  expect(flat(await ui.drawn())).toBe('')
+  await ui.unmount()
+})
+
+test('the panel: a column a period, and the last 30 days as a bar a day', () => {
+  expect(dailyBars([0, 1, 2, 4, 8], 4)).toBe('▂▃▅█')
+  expect(dailyBars([0, 0, 3], 3)).toBe('▁▁█')
+  const cols = totalsColumns(SNAP.totals, { cost: 10.9, tokens: [234, 135_000, 1_000_000, 25_000_000] }, { commits: 104, repos: 10 }, 30)
+  expect(cols.map(c => `${c.label}: ${c.value}`)).toEqual([
+    'session: $10.90', 'today: $36', 'this week: $85', 'last 30 days: $745', 'last 6 months: $4.2k',
+  ])
+  expect(cols[0]!.detail).toBe('26M tok · out 135k')
+  expect(cols[1]!.detail).toBe('21M tok · 1.5× avg')
+  expect(cols[2]!.detail).toBe('104 commits · 10 repos')
+})

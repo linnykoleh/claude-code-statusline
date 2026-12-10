@@ -1,6 +1,6 @@
 {
   "name": "cc-statusline",
-  "description": "The Claude Code mod that comes with cc-statusline",
+  "description": "The Claude Code status line mod",
   "owner": { "name": "linnykoleh" },
-  "plugins": [{ "name": "agent-rows", "source": "./" }]
+  "plugins": [{ "name": "statusline", "source": "./" }]
 }

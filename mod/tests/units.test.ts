@@ -1,0 +1,133 @@
+import { expect, test } from 'claude-code/testing'
+
+import { barCells, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
+import { burnRate, costOf, mondayOf, parseFile, summarize } from '../hooks/totals'
+import type { FileUsage, Prices } from '../hooks/totals'
+import { applyLine, lineDiff, newState, speed, wholeLines } from '../hooks/transcript'
+
+const SID = 's1'
+const near = (x: number | null | undefined, y: number) => typeof x === 'number' && Math.abs(x - y) < 1e-9
+const at = (iso: string) => Date.parse(iso)
+const line = (rec: Record<string, unknown>) => JSON.stringify({ sessionId: SID, ...rec })
+
+test('numbers, money and durations are written as before', () => {
+  expect([fmtTokens(999), fmtTokens(1_500), fmtTokens(1_234_567), fmtTokens(42_000_000), fmtTokens(3_000_000_000)])
+    .toEqual(['999', '1k', '1.2M', '42M', '3B'])
+  expect([fmtUsd(0.42), fmtUsd(12.4), fmtUsd(1340), fmtUsd(null)]).toEqual(['$0.42', '$12', '$1.3k', '$?'])
+  expect([fmtDuration(45), fmtDuration(72, { seconds: true }), fmtDuration(8040), fmtDuration(274_000), fmtDuration(91_620, { days: false })])
+    .toEqual(['45s', '1m 12s', '2h 14m', '3d 4h', '25h 27m'])
+})
+
+test('outside text is printable, clipped by columns, and wide characters take two', () => {
+  expect(printable('a\x1b]52;c;ZXZpbA==\x07b\x1b[2Jc\nd')).toBe('abc d')
+  expect(widthOf('日本')).toBe(4)
+  expect(clip('Refund retries for the payments API', 12)).toBe('Refund retr…')
+  expect(toolName('mcp__claude_ai_Jira__jira_search')).toBe('jira_search')
+})
+
+test('a bar has whole cells only, and any use lights one', () => {
+  expect([barCells(0), barCells(0.01), barCells(0.61), barCells(1), barCells(1.4)]).toEqual([0, 1, 9, 14, 14])
+})
+
+test('lines are counted by what is not common to both versions', () => {
+  expect(lineDiff(['a', 'b', 'c'], ['a', 'x', 'c', 'd'])).toEqual([2, 1])
+  expect(lineDiff([], ['a'])).toEqual([1, 0])
+})
+
+test('only whole lines are taken, and the offset counts bytes', () => {
+  expect(wholeLines('{"a":"é"}\n{"b"', 10)).toEqual({ lines: ['{"a":"é"}'], offset: 10 + 11 })
+  expect(wholeLines('partial', 5)).toEqual({ lines: [], offset: 5 })
+})
+
+test('the transcript gives the prompt, its tools, todos, files, title and speed', () => {
+  const s = newState()
+  const feed = (...recs: Record<string, unknown>[]) => recs.forEach(r => applyLine(s, line(r), SID))
+  feed(
+    { type: 'ai-title', aiTitle: 'Refund retries' },
+    { type: 'user', timestamp: '2026-12-10T10:00:00Z', origin: { kind: 'human' }, message: { content: 'Add the retry limit' } },
+    { type: 'assistant', timestamp: '2026-12-10T10:00:04Z', requestId: 'r1', message: {
+      id: 'm1', stop_reason: 'tool_use', usage: { input_tokens: 10, output_tokens: 200, cache_read_input_tokens: 1000 },
+      content: [
+        { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/repo/refund.py' } },
+        { type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: '/repo/refund.py', old_string: 'a\nb', new_string: 'a\nc\nd' } },
+        { type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'pytest -q' } },
+        { type: 'tool_use', id: 't4', name: 'TodoWrite', input: { todos: [
+          { content: 'Read the code', status: 'completed' }, { content: 'Add the retry limit', status: 'in_progress' },
+        ] } },
+      ] } },
+    { type: 'user', timestamp: '2026-12-10T10:00:06Z', toolUseResult: { filePath: '/repo/refund.py', structuredPatch: [{ lines: [' a', '-b', '+c', '+d'] }] },
+      message: { content: [
+        { type: 'tool_result', tool_use_id: 't1' },
+        { type: 'tool_result', tool_use_id: 't2' },
+        { type: 'tool_result', tool_use_id: 't3', is_error: true },
+      ] } },
+  )
+  expect(s.aiTitle).toBe('Refund retries')
+  expect(s.turn).toMatchObject({ n: 1, busy: true, start: at('2026-12-10T10:00:00Z') })
+  expect(s.counts).toEqual({ Read: 1, Edit: 1, Bash: 1 })
+  expect(s.errors).toEqual({ Bash: 1 })
+  expect(s.now.failed).toEqual({ name: 'Bash', target: '' }) // never the shell command
+  expect(s.files).toEqual({ '/repo/refund.py': [2, 1] })
+  expect(s.todos.map(t => t.status)).toEqual(['completed', 'in_progress'])
+  expect(speed(s)).toBe(50) // 200 tokens in the 4 s since the prompt
+  feed({ type: 'system', subtype: 'turn_duration', durationMs: 9000, timestamp: '2026-12-10T10:00:09Z' })
+  expect(s.turn).toMatchObject({ busy: false, took: 9000 })
+  // another session's message brings Claude back for a 2 s turn: the prompt still took from its start
+  feed(
+    { type: 'user', timestamp: '2026-12-10T10:00:10Z', origin: { kind: 'peer' }, message: { content: 'Another Claude session sent a message' } },
+    { type: 'system', subtype: 'turn_duration', durationMs: 2000, timestamp: '2026-12-10T10:00:12Z' },
+  )
+  expect(s.turn).toMatchObject({ n: 1, busy: false, took: 12_000 })
+  feed({ type: 'custom-title', customTitle: 'My name' })
+  expect(s.title).toBe('My name')
+})
+
+test('records of another session and broken lines are skipped', () => {
+  const s = newState()
+  applyLine(s, JSON.stringify({ sessionId: 'other', type: 'custom-title', customTitle: 'x' }), SID)
+  applyLine(s, '{not json', SID)
+  expect(s.title).toBe('')
+})
+
+const PRICES: Prices = { 'claude-opus-5-5': { input: 1e-5, output: 5e-5, cache_write: 1e-5, cache_write_1h: 2e-5, cache_read: 1e-6 } }
+const answer = (ts: string, id: string, output = 1000) =>
+  line({ type: 'assistant', timestamp: ts, requestId: id, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 0, output_tokens: output } } })
+
+test('a response logged twice counts once, by its local day', () => {
+  const now = at('2026-12-10T12:00:00')
+  const usage = parseFile([answer('2026-12-10T09:00:00', 'a'), answer('2026-12-10T09:00:00', 'a'), answer('2026-12-09T09:00:00', 'b')], SID, now)
+  expect(Object.keys(usage.days).sort()).toEqual(['2026-12-09', '2026-12-10'])
+  expect(near(costOf(usage.days['2026-12-10']!, PRICES), 0.05)).toBe(true)
+  expect(usage.recent.length).toBe(1)
+})
+
+test('totals: today, the average of earlier days, the week from Monday and each project', () => {
+  const now = at('2026-12-10T12:00:00') // a Thursday: the week began on Monday the 7th
+  const files: Record<string, FileUsage> = {
+    'p1/s1.jsonl': parseFile([answer('2026-12-10T09:00:00', 'a', 2000), answer('2026-12-08T09:00:00', 'b')], SID, now),
+    'p1/s1/subagents/agent-x.jsonl': parseFile([answer('2026-12-10T10:00:00', 'c')], SID, now),
+    'p2/s2.jsonl': parseFile([answer('2026-12-01T09:00:00', 'd')], SID, now), // before the week and the 30 days' average
+  }
+  const t = summarize(files, PRICES, now, null)
+  expect(near(t.today.cost, 0.15)).toBe(true)
+  expect(near(t.avgDayCost, 0.05)).toBe(true) // the 8th and the 1st, 0.05 each
+  expect(mondayOf(now).getDate()).toBe(7)
+  expect(near(t.week.cost, 0.2)).toBe(true)
+  expect(t.projects.p1).toMatchObject({ sessions: 1, since: '2026-12-08' })
+  expect(t.projects.p2).toMatchObject({ sessions: 1, since: '2026-12-01' })
+  expect(near(t.last30.cost, 0.25)).toBe(true)
+  expect(t.daily.length).toBe(30)
+  expect(near(t.daily[29], 0.15)).toBe(true) // today
+  expect(near(t.daily[27], 0.05)).toBe(true) // the 8th
+  expect(near(t.daily[28], 0)).toBe(true)
+  expect(near(t.projects.p1!.cost, 0.2)).toBe(true)
+})
+
+test('the burn rate is that of the 5-hour window the limit reports', () => {
+  const now = at('2026-12-10T12:00:00')
+  const files = { 'p/s.jsonl': parseFile([answer('2026-12-10T10:00:00', 'a'), answer('2026-12-10T11:00:00', 'b')], SID, now) }
+  const burn = burnRate(files, PRICES, now, at('2026-12-10T14:00:00'))
+  expect(near(burn?.perHour, 0.1)).toBe(true)
+  expect(near(burn?.projected, 0.3)).toBe(true)
+  expect(burnRate(files, PRICES, now, at('2026-12-10T11:30:00'))).toBeNull() // the window is over
+})

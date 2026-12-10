@@ -1,0 +1,360 @@
+// The status line as a Claude Code mod: five rows under the prompt (identity, gauges, what runs now, the work, the
+// totals of many sessions), the rows of the agent list, and /totals with the numbers that do not fit five rows.
+//
+// The render hook only reads what timers keep up to date, so drawing never waits on git, a transcript or the network:
+// every second the session's transcript is read from where it stopped and the line redrawn; every few seconds git
+// and the agents; every minute the pull request and the commits; every five minutes all transcripts are summed up.
+
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import { registerAgentRows } from './agent-row'
+import { dayOf, fmtDuration, fmtTokens, fmtUsd, parseTs } from './format'
+import { drawPanel, totalsColumns } from './panel'
+import { buildRows, drawRows, plainRow } from './rows'
+import type { AgentsSummary, Activity, Limit, Pr, Snapshot } from './rows'
+import {
+  branchStatus, changedFiles, countCommits, paths, projectChanges, pullRequest, recentRepos, repoTop, scanTotals,
+  syncSession,
+} from './sources'
+import type { Paths, SessionData } from './sources'
+import { mondayOf } from './totals'
+import type { Totals } from './totals'
+import { newState, speed } from './transcript'
+
+type $ = EngineInterface
+type Settings = { issueUrl: string; repoDirs: string[] }
+type Stamp = { at: number; busy: boolean }
+
+const FRAME_MS = 1000
+const GIT_MS = 5_000
+const SLOW_MS = 60_000
+const TOTALS_MS = 5 * 60_000
+const BURN_RETRY_MS = 60_000 // how soon totals are counted again while the burn rate is not of this 5-hour window
+const LIMITS: Record<string, string> = { five_hour: '5h', seven_day: 'Week' }
+
+// What the module keeps; a reload starts it over and the timers fill it again within seconds.
+let where: Paths | null = null
+let settings: Settings = { issueUrl: '', repoDirs: [] }
+let sessionId = ''
+let transcript = ''
+let session: SessionData = { main: newState(), agents: {} }
+let frame = 0
+let model = ''
+let effort = ''
+let fast = false
+let thinking = true
+let light = false
+let project = ''
+let projectFolder = ''
+let cwd = ''
+let top: string | null = null
+let branch = { branch: '', dirty: false }
+let change = { added: 0, removed: 0, files: 0 }
+let commitsToday: number | null = null
+let pr: Pr | null = null
+let totals: Totals | null = null
+let projectCommits: number | null = null
+let weekCommits: { commits: number; repos: number } | null = null
+let knownLimits: Limit[] = []
+let promptCost = { start: null as number | null, base: null as number | null, cost: null as number | null }
+const agentsSeen = new Map<string, { type: string; cost: number | null; done: boolean }>()
+const stamps: Record<'frame' | 'git' | 'slow' | 'totals', Stamp> = {
+  frame: { at: 0, busy: false },
+  git: { at: 0, busy: false },
+  slow: { at: 0, busy: false },
+  totals: { at: 0, busy: false },
+}
+let ticker: { cancel(): void } | undefined
+// whether the totals panel above the prompt is open; kept across reloads
+const totalsOpen = atom({ plugin: 'statusline', key: 'totalsOpen' } as const, false)
+
+export const register: Register = on => {
+  registerAgentRows(on)
+
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    await $.command.register({ name: 'totals', description: 'Tokens and cost of today, this week, 30 days and 6 months, and of this project' })
+    ticker?.cancel()
+    ticker = $.clock.every(FRAME_MS, () => void tick($))
+    void tick($)
+
+    return result
+  })
+
+  on('session.end', async ($, e, next) => {
+    ticker?.cancel()
+    ticker = undefined
+
+    return next(e)
+  })
+
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isManaged) return next(e)
+    const snap = await snapshot($).catch(() => null)
+    if (!snap) return next(e)
+    const { Box, Text, Link } = $.ui.resolve(e)
+    const rows = buildRows(snap, Math.max(20, e.props.columns - 2), e.props.maxRows)
+
+    return rows.length ? drawRows({ Box, Text, Link }, rows) : next(e)
+  })
+
+  // the band above the prompt: a Totals button, and the panel it opens
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const isOpen = await read($, totalsOpen)
+    const button = (
+      <Button key="totals" plain label={isOpen ? 'Totals ▴' : 'Totals ▾'} onPress={() => update($, totalsOpen, open => !open)} />
+    )
+    if (!isOpen) return <Box flexDirection="row" justifyContent="flex-end">{button}</Box>
+    const usage = await $.session.usage()
+    const width = Math.max(12, Math.floor(e.props.bodyColumns / 5))
+
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row" justifyContent="flex-end">{button}</Box>
+        {drawPanel({ Box, Text }, totalsColumns(totals, { cost: usage.cost?.usd ?? null, tokens: session.main.tokens }, weekCommits, width), width)}
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'totals' }, async $ => ({ text: await totalsText($) })).catch(() => ({
+    text: 'The totals could not be read just now; try again in a moment.',
+  }))
+}
+
+// --- timers ---
+
+async function tick($: $): Promise<void> {
+  frame += 1
+  const now = await $.clock.now()
+  await run(stamps.frame, now, 0, () => readSession($))
+  $.ui.invalidate('ui.render')
+  void run(stamps.git, now, GIT_MS, () => readGit($))
+  void run(stamps.slow, now, SLOW_MS, () => readSlow($))
+  const burnStale = totals?.burn?.ends !== fiveHourResets() && fiveHourResets() !== null
+  void run(stamps.totals, now, burnStale ? BURN_RETRY_MS : TOTALS_MS, () => readTotals($))
+}
+
+/** Runs `work` when its period has passed and it is not already running. */
+async function run(stamp: Stamp, now: number, every: number, work: () => Promise<void>): Promise<void> {
+  if (stamp.busy || (stamp.at && now - stamp.at < every)) return
+  stamp.busy = true
+  try {
+    await work()
+  } catch {
+    // the next period tries again
+  } finally {
+    stamp.at = now
+    stamp.busy = false
+  }
+}
+
+async function readSession($: $): Promise<void> {
+  where ??= await paths($)
+  const [id, info, root, here, current] = await Promise.all([
+    $.session.id(), $.session.info(), $.session.root(), $.session.cwd(), $.session.model(),
+  ])
+  if (id !== sessionId) {
+    // a new session, or /clear: start over
+    sessionId = id
+    session = { main: newState(), agents: {} }
+    agentsSeen.clear()
+    promptCost = { start: null, base: null, cost: null }
+    settings = await readSettings($, where)
+    stamps.git.at = stamps.slow.at = 0
+  }
+  model = current
+  cwd = here
+  project = root.split('/').filter(Boolean).pop() ?? ''
+  transcript = info.transcriptPath
+  projectFolder = transcript.split('/').slice(-2, -1)[0] ?? ''
+  if (transcript) session = await syncSession($, transcript, sessionId, session)
+}
+
+async function readGit($: $): Promise<void> {
+  await readModelSettings($)
+  if (!cwd) return
+  top = await repoTop($, cwd)
+  branch = top ? await branchStatus($, cwd) : { branch: '', dirty: false }
+  change = await projectChanges($, changedFiles(session), top ?? cwd, cwd)
+  await readAgents($)
+}
+
+async function readSlow($: $): Promise<void> {
+  if (!top) {
+    commitsToday = projectCommits = null
+    pr = null
+
+    return
+  }
+  const now = await $.clock.now()
+  const midnight = new Date(`${dayOf(now)}T00:00:00`)
+  commitsToday = (await countCommits($, [top], midnight)).commits
+  const since = totals?.projects[projectFolder]?.since
+  projectCommits = since ? (await countCommits($, [top], new Date(`${since}T00:00:00`))).commits : null
+  pr = await pullRequest($, cwd)
+}
+
+async function readTotals($: $): Promise<void> {
+  where ??= await paths($)
+  const now = await $.clock.now()
+  totals = await scanTotals($, where, now, fiveHourResets())
+  const repos = await recentRepos($, totals, settings.repoDirs, where.home)
+  weekCommits = await countCommits($, repos, mondayOf(now))
+}
+
+async function readAgents($: $): Promise<void> {
+  for (const a of await $.agent.list().catch(() => [])) {
+    if (a.kind !== 'local_agent') continue
+    const done = !['pending', 'running', 'waiting'].includes(a.status)
+    agentsSeen.set(a.id, { type: a.type || 'agent', cost: a.cost?.usd ?? null, done })
+  }
+}
+
+/** The session's effort (what Claude Code also gives hooks and Bash as CLAUDE_EFFORT), fast mode, thinking, theme. */
+async function readModelSettings($: $): Promise<void> {
+  effort = (await $.env.get('CLAUDE_EFFORT').catch(() => undefined)) ?? ''
+  const rows = await $.config.list().catch(() => [])
+  fast = rows.find(r => r.key === 'fast')?.value === true
+  thinking = rows.find(r => r.key === 'thinking')?.value !== false
+  light = /light/i.test(String(rows.find(r => r.key === 'theme')?.value ?? ''))
+}
+
+async function readSettings($: $, p: Paths): Promise<Settings> {
+  // the settings of claude-code-statusline 0.x, kept where they were
+  try {
+    const raw = JSON.parse((await $.fs.read(`${p.home}/.config/claude-code-statusline/config.json`)) as string)
+
+    return {
+      issueUrl: typeof raw.issue_url === 'string' ? raw.issue_url : '',
+      repoDirs: Array.isArray(raw.repo_dirs) ? raw.repo_dirs.filter((d: unknown) => typeof d === 'string') : [],
+    }
+  } catch {
+    return { issueUrl: '', repoDirs: [] }
+  }
+}
+
+function fiveHourResets(): number | null {
+  return knownLimits.find(l => l.label === '5h')?.resetsAt ?? null
+}
+
+// --- the snapshot a drawing reads ---
+
+async function snapshot($: $): Promise<Snapshot> {
+  if (!sessionId) await run(stamps.frame, await $.clock.now(), 0, () => readSession($)) // drawn before the first tick
+  const [now, usage, info] = await Promise.all([$.clock.now(), $.session.usage(), $.session.info()])
+  const s = session.main
+  const limits = usage.rateLimits
+    .filter(l => LIMITS[l.kind])
+    .map(l => ({ label: LIMITS[l.kind]!, percent: l.percentUsed, resetsAt: parseTs(l.resetsAt) }))
+  if (limits.length) knownLimits = limits
+  const shown = (limits.length ? limits : knownLimits).map(l => (l.resetsAt !== null && l.resetsAt <= now ? { ...l, percent: 0, resetsAt: null } : l))
+  const status = info.state?.status
+  const activity: Activity =
+    status === 'busy' ? 'working' : status === 'waiting' ? 'needs you' : status === 'idle' ? 'waiting' : s.turn?.busy ? 'working' : s.turn ? 'waiting' : ''
+  const cost = usage.cost?.usd ?? null
+  const context = usage.context.percent ?? (usage.context.window ? 0 : null)
+
+  return {
+    now,
+    frame,
+    model: prettyModel(model),
+    effort,
+    fast,
+    thinking,
+    light,
+    turnEffort: activity === 'working' || activity === 'needs you' ? s.now.effort : '',
+    project,
+    branch: branch.branch,
+    dirty: branch.dirty,
+    issueUrl: settings.issueUrl,
+    title: s.title || s.aiTitle,
+    elapsedMs: now - usage.startedAt,
+    cost,
+    context,
+    limits: shown,
+    activity,
+    turn: s.turn,
+    promptCost: turnCost(s.turn?.start ?? null, cost),
+    speed: speed(s),
+    cache: usage.promptCache
+      ? {
+          warm: usage.promptCache.isWarm,
+          ...(usage.promptCache.expiresAt !== undefined ? { expiresAt: usage.promptCache.expiresAt } : {}),
+          ...(usage.promptCache.recacheTokens !== undefined ? { recache: usage.promptCache.recacheTokens } : {}),
+        }
+      : null,
+    running: Object.values(s.running),
+    counts: s.counts,
+    errors: s.errors,
+    happened: s.now,
+    agents: agentsSummary(),
+    skills: s.skills.length,
+    todos: s.todos,
+    added: change.added,
+    removed: change.removed,
+    files: change.files,
+    commitsToday,
+    pr,
+    totals,
+    projectTotals: totals?.projects[projectFolder] ? { ...totals.projects[projectFolder]!, commits: projectCommits } : null,
+    weekCommits,
+  }
+}
+
+/** What the current prompt has cost: the session's cost now, less the last cost seen before the prompt began. */
+function turnCost(start: number | null, total: number | null): number | null {
+  if (total === null) return null
+  if (promptCost.start !== start) promptCost = { start, base: promptCost.cost, cost: total }
+  promptCost.cost = total
+  const base = promptCost.base
+
+  return start !== null && base !== null && base <= total ? total - base : null
+}
+
+function agentsSummary(): AgentsSummary | null {
+  if (!agentsSeen.size) return null
+  const running = [...agentsSeen.values()].filter(a => !a.done)
+  const types = new Map<string, number>()
+  for (const a of running) types.set(a.type, (types.get(a.type) ?? 0) + 1)
+  const costs = [...agentsSeen.values()].map(a => a.cost)
+
+  return {
+    running: running.length,
+    runningTypes: [...types.entries()].sort((a, b) => b[1] - a[1]),
+    done: agentsSeen.size - running.length,
+    cost: costs.some(c => c !== null) ? costs.reduce<number>((n, c) => n + (c ?? 0), 0) : null,
+  }
+}
+
+/** claude-opus-5-5 → Opus 5.5; claude-sonnet-4-5-20250929[1m] → Sonnet 4.5 1M. A display name stays as it is. */
+export function prettyModel(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/i.exec(id.trim())
+  if (!m) return id
+
+  return `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${m[4] ? ' 1M' : ''}`
+}
+
+// --- /totals ---
+
+async function totalsText($: $): Promise<string> {
+  const snap = await snapshot($)
+  const lines = buildRows(snap, 200, 5).map(row => plainRow(row, 120))
+  const t = totals
+  const [given, out, written, read] = session.main.tokens
+  lines.push('', `Session tokens ${fmtTokens(given + out + written + read)} (in ${fmtTokens(given)} · out ${fmtTokens(out)} · cache ${fmtTokens(written + read)})`)
+  if (t) {
+    const period = (label: string, p: { tokens: number; cost: number | null }) => `${label} ${fmtTokens(p.tokens)} tok · ${fmtUsd(p.cost)}`
+    lines.push(period('Today', t.today), period('This week', t.week), period('Last 30 days', t.last30), period('Last 6 months', t.last6m))
+    const p = t.projects[projectFolder]
+    if (p) {
+      lines.push(`Project ${project}: ${fmtTokens(p.tokens)} tok · ${fmtUsd(p.cost)} · ${p.sessions} sessions · ${fmtDuration(p.worked, { days: false })} with Claude · since ${p.since}`)
+    }
+  } else {
+    lines.push('Totals are still being counted.')
+  }
+
+  return lines.join('\n')
+}

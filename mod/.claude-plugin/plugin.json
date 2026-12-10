@@ -1,7 +1,10 @@
 {
-  "name": "agent-rows",
-  "version": "0.1.1",
-  "description": "Redraws each row of the agent list under the prompt: a turning mark while the agent runs, how its tokens grow, how full its context is, its cost, time and tokens",
-  "author": { "name": "linnykoleh" },
-  "license": "MIT"
+  "name": "statusline",
+  "version": "1.0.0",
+  "description": "A status line in five rows under the prompt: model, branch, context and usage limits, what runs now, the work, and the cost of today and this week; a Totals button above the prompt with 30 days and 6 months; agent rows with their cost and token graph",
+  "author": {
+    "name": "linnykoleh"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
 }

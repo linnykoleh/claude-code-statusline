@@ -1,4 +1,6 @@
-import type { EngineInterface, Register, RenderPropsOf, Timer } from 'claude-code'
+import type { EngineInterface, On, RenderPropsOf } from 'claude-code'
+
+import { firstLine, fmtTokens, fmtUsd, printable, widthOf, clip } from './format'
 
 // Each row of the agent list under the prompt, drawn as one line fitted to its columns: while the agent runs, a
 // yellow mark that turns; the agent's type and what it does; and on the right how its tokens grew, how full its
@@ -19,13 +21,6 @@ const LABEL_MIN = 16 // the label is clipped down to this before anything on the
 const GAP = 2
 const LIVE = new Set(['pending', 'running', 'waiting']) // the time runs on; other rows keep the time they ended at
 
-// ESC sequences (CSI, OSC to BEL or ST, DCS/SOS/PM/APC, two-byte ones) and C1's CSI, then any other control
-// character or bidi override: a label is a model's text, and only our own SGR may reach the row.
-const ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|[ -~]?)|\x9b[0-?]*[ -/]*[@-~]/g
-const CONTROL = /[\x00-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]/g
-const WIDE = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1f300}-\u{1f64f}\u{1f900}-\u{1f9ff}\u{20000}-\u{3fffd}]/u
-const ZERO = /[\p{Mn}\p{Me}​-‍︀-️]/u
-
 const dim = (text: string) => `\x1b[2m${text}\x1b[22m`
 const paint = (code: number, text: string) => `\x1b[${code}m${text}\x1b[39m`
 const YELLOW = 33
@@ -35,9 +30,8 @@ const BLUE = 34
 // What the module keeps between drawings; a reload starts them over.
 const endedAt = new Map<string, number>() // when a row was first seen ended, so its time stands still
 const parents = new Map<string, string | undefined>() // a nested row's connector takes two columns a level
-let timer: Timer | undefined
 
-export const register: Register = on => {
+export function registerAgentRows(on: On): void {
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     let body: string | undefined
     try {
@@ -65,10 +59,7 @@ async function drawRow($: EngineInterface, surface: string, row: Row): Promise<s
   } else if (!endedAt.has(id)) {
     endedAt.set(id, now)
   }
-  const isRunning = status === 'running'
-  if (isRunning) {
-    turnWhileRunning($)
-  }
+  const isRunning = status === 'running' // the status line's timer redraws every second, so the mark turns
 
   const type = printable(row.type)
   const mark = isRunning ? paint(YELLOW, TURNING[Math.floor(now / FRAME_MS) % TURNING.length]!) : ' '
@@ -123,25 +114,6 @@ function fit(head: Part, label: string, items: Item[], columns: number): string 
   }
 }
 
-// While a row runs, the rows are drawn again each frame so its mark turns and its seconds tick; the timer stops once
-// no agent with a row runs.
-function turnWhileRunning($: EngineInterface): void {
-  if (timer === undefined) {
-    timer = $.clock.every(FRAME_MS, () => void tick($))
-  }
-}
-
-async function tick($: EngineInterface): Promise<void> {
-  const agents = await $.agent.list().catch(() => [])
-  if (agents.some(agent => agent.hasRow && agent.status === 'running')) {
-    $.ui.invalidate('ui.render')
-
-    return
-  }
-  timer?.cancel()
-  timer = undefined
-}
-
 function forget(rowIds: readonly string[]): void {
   for (const map of [endedAt, parents]) {
     for (const id of map.keys()) {
@@ -161,54 +133,6 @@ function depthOf(id: string): number {
   return depth
 }
 
-export function printable(text: unknown): string {
-  return String(text ?? '')
-    .replace(ESCAPE, '')
-    .replace(CONTROL, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function firstLine(label: unknown): string {
-  return (
-    String(label ?? '')
-      .split(/[\r\n]/)
-      .map(printable)
-      .find(line => line !== '') ?? ''
-  )
-}
-
-const cellsOf = (ch: string) => (ZERO.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1)
-
-export function widthOf(text: string): number {
-  let width = 0
-  for (const ch of text) {
-    width += cellsOf(ch)
-  }
-
-  return width
-}
-
-function clip(text: string, room: number): string {
-  if (widthOf(text) <= room) {
-    return text
-  }
-  if (room < 2) {
-    return ''
-  }
-  let out = ''
-  let used = 0
-  for (const ch of text) {
-    if (used + cellsOf(ch) > room - 1) {
-      break
-    }
-    out += ch
-    used += cellsOf(ch)
-  }
-
-  return `${out.trimEnd()}…`
-}
-
 // The growth between readings about five seconds apart, the last few, each scaled to the largest: a flat line is
 // an agent that has stopped moving. Readings start at 0, and the first one holds the whole prompt, so growth
 // counts from there.
@@ -220,23 +144,6 @@ export function spark(samples: readonly number[]): string {
   const top = Math.max(0, ...growth)
 
   return growth.map(d => LEVELS.charAt(d > 0 ? Math.max(1, Math.round((d / top) * 7)) : 0)).join('')
-}
-
-// As the status line's fmt_tokens, fmt_usd and fmt_duration with seconds.
-export function fmtTokens(n: number): string {
-  if (n >= 1e9) return `${Math.trunc(n / 1e8) / 10}B`
-  if (n >= 1e7) return `${Math.trunc(n / 1e6)}M`
-  if (n >= 1e6) return `${Math.trunc(n / 1e5) / 10}M`
-  if (n >= 1e3) return `${Math.trunc(n / 1e3)}k`
-
-  return `${Math.trunc(Math.max(0, n))}`
-}
-
-export function fmtUsd(x: number): string {
-  if (x >= 1000) return `$${Math.trunc(x / 100) / 10}k`
-  if (x >= 10) return `$${Math.trunc(x)}`
-
-  return `$${x.toFixed(2)}`
 }
 
 export function fmtElapsed(ms: number): string {

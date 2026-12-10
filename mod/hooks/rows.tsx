@@ -1,0 +1,394 @@
+// The five rows of the status line, built from a snapshot of the session as segments (text, colour, link), fitted to
+// the width, then drawn with the surface's Box, Text and Link. Numbers are as dim as their labels; colour is for
+// state and identity, in Claude Code's own theme colours so the line follows the person's theme.
+
+import type { Color } from 'claude-code'
+
+import {
+  SPINNER, barCells, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
+} from './format'
+import type { ProjectTotals, Totals } from './totals'
+import type { RunningTool, Todo, Turn, TurnNow } from './transcript'
+
+export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
+export type Part = Seg[]
+export type Row = { left: Part[]; right?: Part[]; sep?: Seg }
+
+export type Activity = 'working' | 'needs you' | 'waiting' | ''
+export type Limit = { label: string; percent: number; resetsAt: number | null } // ms
+export type Pr = { number: number; url: string; state: string; kind: 'pr' | 'mr' }
+export type AgentsSummary = { running: number; runningTypes: [string, number][]; done: number; cost: number | null }
+export type Snapshot = {
+  now: number
+  frame: number
+  model: string
+  effort: string
+  fast: boolean
+  thinking: boolean
+  light: boolean // the person's theme is a light one: the pills' tints follow it
+  turnEffort: string
+  project: string
+  branch: string
+  dirty: boolean
+  issueUrl: string
+  title: string
+  elapsedMs: number | null
+  cost: number | null
+  context: number | null
+  limits: Limit[]
+  activity: Activity
+  turn: Turn | null
+  promptCost: number | null
+  speed: number | null
+  cache: { warm: boolean; expiresAt?: number; recache?: number } | null
+  running: RunningTool[]
+  counts: Record<string, number>
+  errors: Record<string, number>
+  happened: TurnNow | null
+  agents: AgentsSummary | null
+  skills: number
+  todos: Todo[]
+  added: number
+  removed: number
+  files: number
+  commitsToday: number | null
+  pr: Pr | null
+  totals: Totals | null
+  projectTotals: (ProjectTotals & { commits: number | null }) | null
+  weekCommits: { commits: number; repos: number } | null
+}
+
+const SEP: Seg = { text: ' │ ', dim: true }
+const DOT: Seg = { text: ' · ', dim: true }
+const GAP = 2 // columns kept between the left and the right of row 1
+const TITLE_LEN = 32
+const RUNNING_TOOL_MS = 15 * 60_000 // a tool that started earlier and never got its result is not shown
+const ISSUE_KEY = /([A-Z][A-Z0-9]+-\d+)/
+const DENIALS: Record<string, string> = {
+  'automode-blocked': 'auto-blocked',
+  'user-rejected': 'rejected',
+  'permission-rule': 'blocked by rule',
+}
+const REVIEW: Record<string, Color> = { approved: 'success', changes_requested: 'error' }
+
+const dim = (text: string): Seg => ({ text, dim: true })
+const paint = (color: Color, text: string, more: Partial<Seg> = {}): Seg => ({ text, color, ...more })
+const plainOf = (part: Part) => part.map(s => s.text).join('')
+export const widthOfPart = (part: Part) => widthOf(plainOf(part))
+
+function join(parts: Part[], sep: Seg): Part {
+  return parts.flatMap((p, i) => (i ? [sep, ...p] : p))
+}
+
+/** The parts, less as many from the end as do not fit: the terminal would cut a row in the middle of one. */
+export function fitParts(parts: Part[], width: number, sep: Seg = SEP): Part[] {
+  const kept = parts.filter(p => p.length)
+  while (kept.length > 1 && widthOfPart(join(kept, sep)) > width) kept.pop()
+
+  return kept
+}
+
+// --- row 1: identity ---
+
+function modelTag(s: Snapshot): Part {
+  const out: Part = [paint('claude', printable(s.model), { bold: true })]
+  if (s.turnEffort && s.turnEffort !== s.effort) out.push(paint('warning', ` ${printable(s.turnEffort)}·turn`))
+  else if (s.effort) out.push(paint('claude', ` ${printable(s.effort)}`))
+  if (s.fast) out.push(paint('warning', ' fast'))
+  if (!s.thinking) out.push(dim(' no think'))
+
+  return out
+}
+
+function branchPart(branch: string, dirty: boolean, issueUrl: string): Part {
+  const name = clip(branch, 40)
+  const m = ISSUE_KEY.exec(name)
+  const out: Part = [dim('⎇ ')]
+  if (m) {
+    const key = m[1]!
+    out.push(paint('permission', name.slice(0, m.index)))
+    out.push(paint('permission', key, { bold: true, ...(issueUrl ? { href: issueUrl.replace('{key}', key) } : {}) }))
+    out.push(paint('permission', name.slice(m.index + key.length)))
+  } else {
+    out.push(paint('permission', name))
+  }
+  if (dirty) out.push(paint('warning', '*'))
+
+  return out.filter(seg => seg.text)
+}
+
+export function identityRow(s: Snapshot): Row {
+  const left: Part[] = []
+  if (s.model) left.push(modelTag(s))
+  if (s.project) left.push([{ text: printable(s.project), bold: true }])
+  if (s.branch) left.push(branchPart(s.branch, s.dirty, s.issueUrl))
+  if (s.title) left.push([{ text: clip(s.title, TITLE_LEN) }])
+  const right: Part[] = []
+  if (s.elapsedMs !== null) right.push([dim('⏱ '), { text: fmtDuration(s.elapsedMs / 1000, { days: false }) }])
+  if (s.cost !== null) right.push([{ text: `$${s.cost.toFixed(2)}` }]) // with cents: a session costs dollars
+
+  return { left, right }
+}
+
+// --- row 2: gauges, as pills ---
+
+// Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
+const CAP_L = '\ue0b6'
+const CAP_R = '\ue0b4'
+const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', agents: '\uf0c0', skills: '\uf02d' }
+const PILL_CELLS = 8 // a pill's bar: 12.5 % a cell, any use lights one
+type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
+const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
+  dark: {
+    neutral: '#2a2d36', green: '#1d3325', blue: '#1c2c42', amber: '#3d3218',
+    red: '#45222a', purple: '#2e2545', pink: '#43243a', teal: '#1b3437',
+  },
+  light: {
+    neutral: '#e8eaf0', green: '#dff3e4', blue: '#dde9fb', amber: '#fbefd2',
+    red: '#fbdde0', purple: '#ebe3fb', pink: '#fbe1ef', teal: '#dcf2f3',
+  },
+}
+
+/** A pill: its content on a tinted background between two rounded ends of that tint. */
+export function pill(bg: string, inner: Part): Part {
+  return [{ text: CAP_L, color: bg }, ...inner.map(seg => ({ ...seg, bg })), { text: CAP_R, color: bg }]
+}
+
+function bar(fraction: number, color: Color, cells = PILL_CELLS): Part {
+  const full = barCells(fraction, cells)
+  const out: Part = []
+  if (full) out.push(paint(color, '█'.repeat(full)))
+  if (full < cells) out.push(dim('░'.repeat(cells - full)))
+
+  return out
+}
+
+const contextColor = (p: number): Color => (p < 50 ? 'success' : p < 80 ? 'warning' : 'error')
+const contextTint = (p: number): Tint => (p < 50 ? 'green' : p < 80 ? 'amber' : 'red')
+const limitColor = (p: number): Color => (p < 70 ? 'suggestion' : p < 90 ? 'warning' : 'error')
+const limitTint = (p: number): Tint => (p < 70 ? 'blue' : p < 90 ? 'amber' : 'red')
+
+export function gaugesRow(s: Snapshot): Row {
+  const tint = TINTS[s.light ? 'light' : 'dark']
+  const pills: Part[] = []
+  if (s.context !== null) {
+    const p = s.context
+    const icon = p < 50 ? ICON.sun : p < 80 ? ICON.cloud : ICON.storm
+    pills.push(pill(tint[contextTint(p)], [paint(contextColor(p), `${icon} `), ...bar(p / 100, contextColor(p)), paint(contextColor(p), ` ${Math.round(p)}%`)]))
+  }
+  for (const limit of s.limits) {
+    const p = limit.percent
+    const inner: Part = [dim(`${limit.label === 'Week' ? '7d' : limit.label} `), ...bar(p / 100, limitColor(p)), paint(limitColor(p), ` ${Math.round(p)}%`)]
+    if (limit.resetsAt !== null) inner.push(dim(` · ${fmtDuration((limit.resetsAt - s.now) / 1000)}`))
+    pills.push(pill(tint[limitTint(p)], inner))
+  }
+  const cache = s.cache
+  if (cache) {
+    const left = cache.expiresAt !== undefined ? cache.expiresAt - s.now : null
+    if (cache.warm && left !== null && left > 0) {
+      const soon = left < 60_000
+      pills.push(pill(tint[soon ? 'amber' : 'teal'], [soon ? paint('warning', `${ICON.cache} `) : dim(`${ICON.cache} `), soon ? paint('warning', fmtDuration(left / 1000)) : dim(fmtDuration(left / 1000))]))
+    } else if (!cache.warm || (left !== null && left <= 0)) {
+      const cold: Part = [paint('warning', `${ICON.cache} cold`)]
+      if (cache.recache && cache.recache > 0) cold.push(dim(` · +${fmtTokens(cache.recache)} tok`))
+      pills.push(pill(tint.amber, cold))
+    }
+  }
+  const a = s.agents
+  if (a && a.running + a.done > 0) {
+    const inner: Part = [dim(`${ICON.agents} `), dim(`${a.running + a.done}`)]
+    if (a.running) inner.push(dim(' · '), paint('warning', `${SPINNER[s.frame % SPINNER.length]} ${a.running} running`))
+    if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
+    pills.push(pill(tint[a.running ? 'purple' : 'neutral'], inner))
+  }
+  if (s.skills) pills.push(pill(tint.pink, [dim(`${ICON.skills} `), dim(`${s.skills}`)]))
+
+  return { left: pills, sep: { text: ' ' } }
+}
+
+// --- row 3: what the session does now ---
+
+function turnPart(s: Snapshot): Part {
+  let mark: Seg
+  if (s.activity === 'working') mark = paint('success', SPINNER[s.frame % SPINNER.length]!)
+  else if (s.activity === 'needs you') mark = paint('permission', '◉')
+  else if (s.activity === 'waiting' && s.turn) mark = paint('suggestion', '○')
+  else return []
+  const turn = s.turn
+  if (!turn) return [mark]
+  const took = s.activity === 'waiting' ? turn.took : s.now - turn.start
+  let text = `#${turn.n}`
+  if (took !== null) text += ` ${fmtDuration(took / 1000, { seconds: true })}`
+  if (s.promptCost !== null) text += ` · ${fmtUsd(s.promptCost)}`
+  if (s.speed) text += ` · ${Math.round(s.speed)} tok/s`
+
+  return [mark, dim(` ${text}`)]
+}
+
+function waitingPart(s: Snapshot): Part {
+  return s.turn?.end ? [dim(`idle ${fmtDuration((s.now - s.turn.end) / 1000)}`)] : []
+}
+
+export function nowRow(s: Snapshot): Row {
+  const busy = s.activity === 'working' || s.activity === 'needs you'
+  const happened = s.happened
+  const before: Part[] = [turnPart(s)]
+  if (s.activity === 'needs you') before.push([paint('permission', 'needs you', { bold: true })])
+  if (s.activity === 'waiting') before.push(waitingPart(s))
+  if (busy && happened?.skill) {
+    before.push([dim('skill '), paint('suggestion', clip(happened.skill.split(':').pop(), 30))])
+  }
+  const doing = s.running
+    .filter(t => t.start !== null && s.now - t.start < RUNNING_TOOL_MS)
+    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
+    .slice(-2)
+    .map(t => [paint('warning', '◐ '), paint('suggestion', toolName(t.name)), ...(t.target ? [dim(` ${printable(t.target)}`)] : [])])
+  const after: Part[] = []
+  if (happened?.failed) {
+    const f = happened.failed
+    after.push([paint('error', '✗ '), paint('suggestion', toolName(f.name)), ...(f.target ? [dim(` ${printable(f.target)}`)] : [])])
+  }
+  const denied = Object.entries(happened?.denied ?? {}).sort()
+  if (denied.length) {
+    after.push([paint('warning', '⊘ '), dim(denied.map(([kind, n]) => `${n} ${DENIALS[kind] ?? printable(kind)}`).join(' · '))])
+  }
+  const alarms: string[] = []
+  if (happened?.api) alarms.push(`API ${printable(happened.api.status)}${happened.api.n > 1 ? ` ×${happened.api.n}` : ''}`)
+  if (happened?.hooks.length) alarms.push(`hook ✗ ${happened.hooks.map(printable).join(', ')}`)
+  if (happened?.mcp.length) alarms.push(`MCP ✗ ${happened.mcp.map(printable).join(', ')}`)
+  if (alarms.length) after.push([paint('warning', '⚠ '), dim(alarms.join(' · '))])
+  const done = Object.entries(s.counts)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 4)
+    .map(([name, n]) => {
+      const part: Part = [paint('success', '✓ '), paint('suggestion', toolName(name)), dim(` ×${n}`)]
+      const failed = s.errors[name]
+      if (failed) part.push(dim(` (${failed}`), paint('error', '✗'), dim(')'))
+
+      return part
+    })
+
+  return { left: [...before, ...doing, ...after, ...done] }
+}
+
+// --- row 4: the work ---
+
+function prPart(pr: Pr | null): Part {
+  if (!pr) return []
+  const label = pr.kind === 'mr' ? `MR !${pr.number}` : `PR #${pr.number}`
+  const href = /^https?:\/\//.test(pr.url) ? { href: printable(pr.url) } : {}
+  const out: Part = [paint('suggestion', label, href)]
+  if (pr.state) out.push(paint(REVIEW[pr.state] ?? 'inactive', ` ${printable(pr.state.replace(/_/g, ' '))}`, REVIEW[pr.state] ? {} : { dim: true }))
+
+  return out
+}
+
+function todoPart(todos: readonly Todo[]): Part {
+  const list = todos.filter(t => t.status !== 'deleted')
+  if (!list.length) return []
+  const done = list.filter(t => t.status === 'completed').length
+  const progress = dim(` (${done}/${list.length})`)
+  if (done === list.length) return [paint('success', '✓ '), { text: 'All done' }, progress]
+  const current = list.find(t => t.status === 'in_progress') ?? list.find(t => t.status !== 'completed')!
+
+  return [paint('warning', '▸ '), { text: clip(current.content, 48) }, progress]
+}
+
+export function workRow(s: Snapshot): Row {
+  const work: Part = [paint('success', `+${s.added}`), { text: ' ' }, paint('error', `−${s.removed}`)]
+  if (s.files) work.push(dim(` in ${s.files} file${s.files === 1 ? '' : 's'}`))
+  if (s.commitsToday !== null) work.push(dim(` · ${s.commitsToday} commit${s.commitsToday === 1 ? '' : 's'} today`))
+  const pr = prPart(s.pr)
+  if (pr.length) work.push(DOT, ...pr)
+
+  return { left: [work, todoPart(s.todos)] }
+}
+
+// --- row 5: totals of many sessions ---
+
+export function totalsRow(s: Snapshot): Row {
+  const t = s.totals
+  if (!t) return { left: [] }
+  const left: Part[] = []
+  const p = s.projectTotals
+  if (p) {
+    const bits = [fmtUsd(p.cost), `${p.sessions} session${p.sessions === 1 ? '' : 's'}`]
+    if (p.worked) bits.push(`${fmtDuration(p.worked, { days: false })} with Claude`)
+    if (p.commits !== null) bits.push(`${p.commits} commit${p.commits === 1 ? '' : 's'}`)
+    left.push([{ text: 'Project ' }, dim(bits.join(' · '))])
+  }
+  let today = fmtUsd(t.today.cost)
+  if (t.today.cost !== null && t.avgDayCost) today += ` (${Math.trunc((t.today.cost / t.avgDayCost) * 10) / 10}× avg)`
+  left.push([{ text: 'Today ' }, dim(today)])
+  let week = fmtUsd(t.week.cost)
+  if (s.weekCommits) week += ` · ${s.weekCommits.commits} commits · ${s.weekCommits.repos} repos`
+  left.push([{ text: 'Week ' }, dim(week)])
+  if (t.burn && t.burn.ends > s.now) {
+    left.push([{ text: 'Burn ' }, dim(`${fmtUsd(t.burn.perHour)}/h → ~${fmtUsd(t.burn.projected)} by ${clockOf(t.burn.ends)}`)])
+  }
+
+  return { left }
+}
+
+// --- all rows ---
+
+/** The rows, most important first, each fitted to `columns`; empty rows left out, at most `maxRows`. */
+export function buildRows(s: Snapshot, columns: number, maxRows: number): Row[] {
+  const rows = [identityRow(s), gaugesRow(s), nowRow(s), workRow(s), totalsRow(s)]
+  const fitted: Row[] = []
+  for (const row of rows) {
+    const right = row.right?.filter(p => p.length) ?? []
+    const rightWidth = right.length ? widthOfPart(join(right, { text: '  ' })) + GAP : 0
+    const sep = row.sep ?? SEP
+    let left = fitParts(row.left, columns - rightWidth, sep)
+    let keptRight = right
+    if (left.length && widthOfPart(join(left, sep)) > columns - rightWidth) {
+      keptRight = [] // the right side goes before the first part of the left does
+      left = fitParts(row.left, columns, sep)
+    }
+    if (left.length || keptRight.length) fitted.push({ left, right: keptRight, sep })
+  }
+
+  return fitted.slice(0, Math.max(0, maxRows))
+}
+
+/** A row as plain text, for tests and `/totals`. */
+export function plainRow(row: Row, columns: number): string {
+  const left = plainOf(join(row.left, row.sep ?? SEP))
+  const right = plainOf(join(row.right ?? [], { text: '  ' }))
+  if (!right) return left
+
+  return `${left}${' '.repeat(Math.max(GAP, columns - widthOf(left) - widthOf(right)))}${right}`
+}
+
+type Els = { Box: any; Text: any; Link: any }
+
+function drawSeg(els: Els, seg: Seg, key: string) {
+  const { Text, Link } = els
+  const text = (
+    <Text key={key} color={seg.color} backgroundColor={seg.bg} dimColor={seg.dim || undefined} bold={seg.bold || undefined} wrap="truncate-end">
+      {seg.text}
+    </Text>
+  )
+
+  return seg.href ? <Link key={`${key}l`} href={seg.href}>{text}</Link> : text
+}
+
+/** The rows drawn: each a line of segments, the right side of row 1 pushed to the edge. */
+export function drawRows(els: Els, rows: Row[]) {
+  const { Box, Text } = els
+
+  return (
+    <Box flexDirection="column">
+      {rows.map((row, r) => (
+        <Box key={`r${r}`} flexDirection="row">
+          <Text wrap="truncate-end">{join(row.left, row.sep ?? SEP).map((seg, i) => drawSeg(els, seg, `l${i}`))}</Text>
+          {row.right && row.right.length ? <Box flexGrow={1} minWidth={GAP} /> : null}
+          {row.right && row.right.length ? (
+            <Text wrap="truncate-end">{join(row.right, { text: '  ' }).map((seg, i) => drawSeg(els, seg, `r${i}`))}</Text>
+          ) : null}
+        </Box>
+      ))}
+    </Box>
+  )
+}
