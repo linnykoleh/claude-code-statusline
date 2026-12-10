@@ -134,7 +134,8 @@ export function identityRow(s: Snapshot): Row {
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
 const CAP_R = '\ue0b4'
-const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', agents: '\uf0c0', skills: '\uf02d' }
+const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', skills: '\uf02d' }
+const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
 const PILL_CELLS = 8 // a pill's bar: 12.5 % a cell, any use lights one
 type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
 const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
@@ -195,8 +196,8 @@ export function gaugesRow(s: Snapshot): Row {
   }
   const a = s.agents
   if (a && a.running + a.done > 0) {
-    const inner: Part = [dim(`${ICON.agents} `), dim(`${a.running + a.done}`)]
-    if (a.running) inner.push(dim(' · '), paint('warning', `${SPINNER[s.frame % SPINNER.length]} ${a.running} running`))
+    // how many there are and what they cost; the tint says whether any runs: the rows under the prompt name them
+    const inner: Part = [{ text: `${ROBOT} ` }, dim(`${a.running + a.done}`)]
     if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
     pills.push(pill(tint[a.running ? 'purple' : 'neutral'], inner))
   }

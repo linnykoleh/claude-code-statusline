@@ -9,7 +9,7 @@ import { projectColumns, totalsColumns } from '../hooks/panel'
 const NOW = Date.parse('2026-12-10T12:00:00')
 // a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
 const [L, R] = ['\ue0b6', '\ue0b4']
-const [SUN, CLOUD, CACHE, AGENTS, SKILLS] = ['\uf185', '\uf0c2', '\uf254', '\uf0c0', '\uf02d']
+const [SUN, CLOUD, CACHE, ROBOT, SKILLS] = ['\uf185', '\uf0c2', '\uf254', '🤖', '\uf02d']
 const pillOf = (text: string) => `${L}${text}${R}`
 const SNAP: Snapshot = {
   now: NOW, frame: 0, model: 'Opus 5.5', effort: 'xhigh', fast: false, thinking: true, light: false, turnEffort: '', project: 'payments-api',
@@ -42,7 +42,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   expect(rows[0]!.length).toBe(160)
   expect(rows[1]).toBe([
     pillOf(`${CLOUD} █████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h'),
-    pillOf(`${AGENTS} 5 · ◐ 3 running · $3.43`), pillOf(`${SKILLS} 2`),
+    pillOf(`${ROBOT} 5 · $3.43`), pillOf(`${SKILLS} 2`),
   ].join(' '))
   expect(rows[2]).toStartWith('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)')
   expect(rows[3]).toBe('+97 −37 in 2 files · 3 commits today · PR #128 approved │ ▸ Add the retry limit (1/2)')
