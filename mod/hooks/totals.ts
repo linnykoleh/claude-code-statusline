@@ -34,7 +34,6 @@ export type Totals = {
   last6m: Period
   week: Period
   burn: Burn | null
-  daily: number[] // the cost of each of the last 30 days, oldest first, today last
   projects: Record<string, ProjectTotals>
 }
 
@@ -176,7 +175,6 @@ export function summarize(files: Record<string, FileUsage>, prices: Prices, now:
     last6m: period(dayOf(monthsAgo(now, 6).getTime())),
     week: period(dayOf(mondayOf(now).getTime())),
     burn: burnRate(files, prices, now, limitResets),
-    daily: Array.from({ length: 30 }, (_, i) => costOf(days[dayOf(localMidnight(now, 29 - i).getTime())] ?? {}, prices) ?? 0),
     projects: projectTotals(files, prices, now),
   }
 }

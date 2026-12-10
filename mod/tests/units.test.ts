@@ -116,10 +116,6 @@ test('totals: today, the average of earlier days, the week from Monday and each 
   expect(t.projects.p1).toMatchObject({ sessions: 1, since: '2026-12-08' })
   expect(t.projects.p2).toMatchObject({ sessions: 1, since: '2026-12-01' })
   expect(near(t.last30.cost, 0.25)).toBe(true)
-  expect(t.daily.length).toBe(30)
-  expect(near(t.daily[29], 0.15)).toBe(true) // today
-  expect(near(t.daily[27], 0.05)).toBe(true) // the 8th
-  expect(near(t.daily[28], 0)).toBe(true)
   expect(near(t.projects.p1!.cost, 0.2)).toBe(true)
 })
 

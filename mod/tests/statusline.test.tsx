@@ -4,7 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { buildRows, plainRow } from '../hooks/rows'
 import type { Snapshot } from '../hooks/rows'
 import { prettyModel } from '../hooks/register'
-import { dailyBars, projectColumns, totalsColumns } from '../hooks/panel'
+import { projectColumns, totalsColumns } from '../hooks/panel'
 
 const NOW = Date.parse('2026-12-10T12:00:00')
 // a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
@@ -27,7 +27,7 @@ const SNAP: Snapshot = {
   totals: {
     generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 5e8, cost: 745 },
     last6m: { tokens: 3e9, cost: 4200 }, week: { tokens: 9e7, cost: 85 },
-    burn: { perHour: 11, projected: 56, ends: Date.parse('2026-12-10T18:00:00') }, daily: [], projects: {},
+    burn: { perHour: 11, projected: 56, ends: Date.parse('2026-12-10T18:00:00') }, projects: {},
   },
   weekCommits: { commits: 9, repos: 3 },
 }
@@ -186,14 +186,13 @@ test('the project panel: cost, sessions, time with Claude and commits, each with
   expect(projectColumns('new-repo', p, null, null).map(c => c.label)).toEqual(['project', 'cost', 'sessions', 'with Claude'])
 })
 
-test('the panel: a column a period, and the last 30 days as a bar a day', () => {
-  expect(dailyBars([0, 1, 2, 4, 8], 4)).toBe('▂▃▅█')
-  expect(dailyBars([0, 0, 3], 3)).toBe('▁▁█')
-  const cols = totalsColumns(SNAP.totals, { cost: 10.9, tokens: [234, 135_000, 1_000_000, 25_000_000] }, { commits: 104, repos: 10 }, 30)
+test('the Totals panel: a column a period, its cost and its tokens', () => {
+  const cols = totalsColumns(SNAP.totals, { cost: 10.9, tokens: [234, 135_000, 1_000_000, 25_000_000] }, { commits: 104, repos: 10 })
   expect(cols.map(c => `${c.label}: ${c.value}`)).toEqual([
     'session: $10.90', 'today: $36', 'this week: $85', 'last 30 days: $745', 'last 6 months: $4.2k',
   ])
   expect(cols[0]!.detail).toBe('26M tok · out 135k')
   expect(cols[1]!.detail).toBe('21M tok · 1.5× avg')
   expect(cols[2]!.detail).toBe('104 commits · 10 repos')
+  expect(cols[3]!.detail).toBe('500M tok') // the last 30 days
 })

@@ -119,7 +119,7 @@ export const register: Register = on => {
     const columns =
       open === 'project'
         ? projectColumns(project, totals?.projects[projectFolder] ?? null, projectCommits, commitsToday)
-        : totalsColumns(totals, { cost: (await $.session.usage()).cost?.usd ?? null, tokens: session.main.tokens }, weekCommits, width)
+        : totalsColumns(totals, { cost: (await $.session.usage()).cost?.usd ?? null, tokens: session.main.tokens }, weekCommits)
 
     return (
       <Box flexDirection="column">

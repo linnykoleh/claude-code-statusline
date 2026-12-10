@@ -1,6 +1,5 @@
 // The panels in the band above the prompt, each opened by its button: Project, this project over all its sessions;
-// Totals, a column for each period: the session, today, this week, the last 30 days with a bar of each day's cost,
-// the last 6 months. Each column is a dim label, the value in bold, and a dim line of detail, as the band's other
+// Totals, a column for each period: the session, today, this week, the last 30 days, the last 6 months. Each column is a dim label, the value in bold, and a dim line of detail, as the band's other
 // panels read.
 
 import { fmtDuration, fmtTokens, fmtUsd, printable } from './format'
@@ -8,21 +7,10 @@ import type { ProjectTotals, Totals } from './totals'
 
 export type Column = { label: string; value: string; detail: string }
 
-const LEVELS = '▁▂▃▄▅▆▇█'
-
-/** One cell a value, scaled to the largest; a day with no cost is the lowest bar. */
-export function dailyBars(values: readonly number[], cells: number): string {
-  const shown = values.slice(-Math.max(0, cells))
-  const top = Math.max(0, ...shown)
-
-  return shown.map(v => LEVELS.charAt(top > 0 && v > 0 ? Math.max(1, Math.round((v / top) * 7)) : 0)).join('')
-}
-
 export function totalsColumns(
   t: Totals | null,
   session: { cost: number | null; tokens: readonly number[] },
   weekCommits: { commits: number; repos: number } | null,
-  width: number,
 ): Column[] {
   const [given = 0, out = 0, written = 0, read = 0] = session.tokens
   const columns: Column[] = [
@@ -41,7 +29,7 @@ export function totalsColumns(
       value: fmtUsd(t.week.cost),
       detail: weekCommits ? `${weekCommits.commits} commits · ${weekCommits.repos} repos` : `${fmtTokens(t.week.tokens)} tok`,
     },
-    { label: 'last 30 days', value: fmtUsd(t.last30.cost), detail: dailyBars(t.daily, Math.min(30, width - 2)) },
+    { label: 'last 30 days', value: fmtUsd(t.last30.cost), detail: `${fmtTokens(t.last30.tokens)} tok` },
     { label: 'last 6 months', value: fmtUsd(t.last6m.cost), detail: `${fmtTokens(t.last6m.tokens)} tok` },
   )
 
