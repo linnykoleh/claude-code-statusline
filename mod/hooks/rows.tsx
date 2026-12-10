@@ -128,7 +128,7 @@ export function identityRow(s: Snapshot): Row {
   return { left, right }
 }
 
-// --- pills: row 2's gauges, row 3's prompt cache and skills ---
+// --- pills: row 2's gauges; row 4's prompt cache, agents and skills ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
@@ -185,6 +185,17 @@ function cachePill(s: Snapshot): Part {
   return pill(tint.amber, cold)
 }
 
+/** The subagents: how many there are and what they cost; the tint says whether any runs, the rows under the prompt
+ * name them. */
+function agentsPill(s: Snapshot): Part {
+  const a = s.agents
+  if (!a || a.running + a.done === 0) return []
+  const inner: Part = [{ text: `${ROBOT} ` }, dim(`${a.running + a.done}`)]
+  if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
+
+  return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
+}
+
 /** The skills the session loaded, by count. */
 function skillsPill(s: Snapshot): Part {
   return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills} ${s.skills}`)]) : []
@@ -203,13 +214,6 @@ export function gaugesRow(s: Snapshot): Row {
     const inner: Part = [dim(`${limit.label === 'Week' ? '7d' : limit.label} `), ...bar(p / 100, limitColor(p)), paint(limitColor(p), ` ${Math.round(p)}%`)]
     if (limit.resetsAt !== null) inner.push(dim(` · ${fmtDuration((limit.resetsAt - s.now) / 1000)}`))
     pills.push(pill(tint[limitTint(p)], inner))
-  }
-  const a = s.agents
-  if (a && a.running + a.done > 0) {
-    // how many there are and what they cost; the tint says whether any runs: the rows under the prompt name them
-    const inner: Part = [{ text: `${ROBOT} ` }, dim(`${a.running + a.done}`)]
-    if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
-    pills.push(pill(tint[a.running ? 'purple' : 'neutral'], inner))
   }
   return { left: pills, sep: { text: ' ' } }
 }
@@ -246,7 +250,6 @@ export function nowRow(s: Snapshot): Row {
   if (busy && happened?.skill) {
     before.push([dim('skill '), paint('suggestion', clip(happened.skill.split(':').pop(), 30))])
   }
-  before.push(cachePill(s), skillsPill(s))
   const doing = s.running
     .filter(t => t.start !== null && s.now - t.start < RUNNING_TOOL_MS)
     .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
@@ -310,7 +313,7 @@ export function workRow(s: Snapshot): Row {
   const pr = prPart(s.pr)
   if (pr.length) work.push(DOT, ...pr)
 
-  return { left: [work, todoPart(s.todos)] }
+  return { left: [work, cachePill(s), agentsPill(s), skillsPill(s), todoPart(s.todos)] }
 }
 
 // --- row 5: the burn rate of the 5-hour window ---
