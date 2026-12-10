@@ -1,10 +1,10 @@
 // The values the statusline mod keeps in $.state.
 
-/** Whether the totals panel above the prompt is open. */
-export type TotalsOpen = boolean
+/** Which panel above the prompt is open: one at a time, or none. */
+export type OpenPanel = 'project' | 'totals' | null
 
 declare module 'claude-code' {
   interface PluginState {
-    statusline: { totalsOpen: TotalsOpen }
+    statusline: { openPanel: OpenPanel }
   }
 }

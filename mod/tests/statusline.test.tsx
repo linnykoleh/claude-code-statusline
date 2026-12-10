@@ -4,7 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { buildRows, plainRow } from '../hooks/rows'
 import type { Snapshot } from '../hooks/rows'
 import { prettyModel } from '../hooks/register'
-import { dailyBars, totalsColumns } from '../hooks/panel'
+import { dailyBars, projectColumns, totalsColumns } from '../hooks/panel'
 
 const NOW = Date.parse('2026-12-10T12:00:00')
 // a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
@@ -29,7 +29,6 @@ const SNAP: Snapshot = {
     last6m: { tokens: 3e9, cost: 4200 }, week: { tokens: 9e7, cost: 85 },
     burn: { perHour: 11, projected: 56, ends: Date.parse('2026-12-10T18:00:00') }, daily: [], projects: {},
   },
-  projectTotals: { tokens: 998e6, cost: 1340, sessions: 60, worked: 6480, since: '2026-06-12', cwd: '/r', commits: 5 },
   weekCommits: { commits: 9, repos: 3 },
 }
 
@@ -47,7 +46,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   ].join(' '))
   expect(rows[2]).toStartWith('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)')
   expect(rows[3]).toBe('+97 −37 in 2 files · 3 commits today · PR #128 approved │ ▸ Add the retry limit (1/2)')
-  expect(rows[4]).toBe('Project $1.3k · 60 sessions · 1h 48m with Claude · 5 commits │ Today $36 (1.5× avg) │ Week $85 · 9 commits · 3 repos │ Burn $11/h → ~$56 by 18:00')
+  expect(rows[4]).toBe('Today $36 (1.5× avg) │ Week $85 · 9 commits · 3 repos │ Burn $11/h → ~$56 by 18:00') // the project is a panel
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
@@ -67,7 +66,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
     speed: null, running: [], counts: {}, errors: {}, happened: null, agents: null, todos: [], added: 0, removed: 0,
-    files: 0, commitsToday: null, pr: null, totals: null, projectTotals: null, weekCommits: null, skills: 0,
+    files: 0, commitsToday: null, pr: null, totals: null, weekCommits: null, skills: 0,
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(3)
@@ -149,7 +148,7 @@ test('where the organization draws the status line, the mod leaves it alone', as
   await ui.unmount()
 })
 
-test('the Totals button above the prompt opens the panel with each period, and closes it again', async ($, on) => {
+test('the Project and Totals buttons above the prompt open their panels, one at a time, as tabs', async ($, on) => {
   mock.clock(on, { now: NOW })
   engine(on)
   const props: RenderPropsOf['AbovePrompt'] = {
@@ -157,18 +156,34 @@ test('the Totals button above the prompt opens the panel with each period, and c
     scroll: { offset: 0, bodyRows: 9, totalRows: 1 } as never, view: {} as never,
   }
   const ui = await $.ui.mount({ plugin: 'statusline', surface: 'terminal', component: 'AbovePrompt', requestId: 'band', props })
+  expect(await ui.find({ key: 'project' })).toBeDefined()
   expect(await ui.find({ key: 'totals' })).toBeDefined()
-  expect(flat(await ui.drawn())).toBe('') // the button alone: its label is a prop
+  expect(flat(await ui.drawn())).toBe('') // the buttons alone: their labels are props
   await ui.press({ key: 'totals' })
   await ui.redraw(props)
-  const open = flat(await ui.drawn())
-  expect(open).toContain('session')
-  expect(open).toContain('$0.50')
-  expect(open).toContain('still counting') // the first count of all transcripts is not done yet
-  await ui.press({ key: 'totals' })
+  expect(flat(await ui.drawn())).toContain('$0.50') // the session's column
+  await ui.press({ key: 'project' }) // the other tab: Totals closes
+  await ui.redraw(props)
+  const project = flat(await ui.drawn())
+  expect(project).toContain('payments-api')
+  expect(project).toContain('still counting')
+  expect(project).not.toContain('$0.50')
+  await ui.press({ key: 'project' })
   await ui.redraw(props)
   expect(flat(await ui.drawn())).toBe('')
   await ui.unmount()
+})
+
+test('the project panel: cost, sessions, time with Claude and commits, each with its detail', () => {
+  const p = { tokens: 998e6, cost: 1340, sessions: 60, worked: 6480, since: '2026-06-12', cwd: '/r' }
+  expect(projectColumns('payments-api', p, 5, 2)).toEqual([
+    { label: 'project', value: 'payments-api', detail: 'since 12 Jun' },
+    { label: 'cost', value: '$1.3k', detail: '998M tok' },
+    { label: 'sessions', value: '60', detail: '$22 a session' },
+    { label: 'with Claude', value: '1h 48m', detail: '1m a session' },
+    { label: 'commits', value: '5', detail: '2 today' },
+  ])
+  expect(projectColumns('new-repo', p, null, null).map(c => c.label)).toEqual(['project', 'cost', 'sessions', 'with Claude'])
 })
 
 test('the panel: a column a period, and the last 30 days as a bar a day', () => {

@@ -1,9 +1,10 @@
-// The totals panel in the band above the prompt: a `Totals` button that opens and closes it, and under it a column
-// for each period: the session, today, this week, the last 30 days with a bar of each day's cost, the last 6 months.
-// Each column is a dim label, the cost in bold, and a dim line of detail, as the band's other panels read.
+// The panels in the band above the prompt, each opened by its button: Project, this project over all its sessions;
+// Totals, a column for each period: the session, today, this week, the last 30 days with a bar of each day's cost,
+// the last 6 months. Each column is a dim label, the value in bold, and a dim line of detail, as the band's other
+// panels read.
 
-import { fmtTokens, fmtUsd } from './format'
-import type { Totals } from './totals'
+import { fmtDuration, fmtTokens, fmtUsd, printable } from './format'
+import type { ProjectTotals, Totals } from './totals'
 
 export type Column = { label: string; value: string; detail: string }
 
@@ -47,7 +48,37 @@ export function totalsColumns(
   return columns
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** This project over all its sessions; its transcripts go back to `since`, as Claude Code deletes older ones. */
+export function projectColumns(name: string, p: ProjectTotals | null, commits: number | null, commitsToday: number | null): Column[] {
+  if (!p) return [{ label: 'project', value: printable(name) || '…', detail: 'still counting' }]
+  const [, month, day] = p.since.split('-').map(Number)
+  const columns: Column[] = [
+    { label: 'project', value: printable(name), detail: `since ${day} ${MONTHS[(month ?? 1) - 1]}` },
+    { label: 'cost', value: fmtUsd(p.cost), detail: `${fmtTokens(p.tokens)} tok` },
+    {
+      label: 'sessions',
+      value: `${p.sessions}`,
+      detail: p.cost !== null && p.sessions ? `${fmtUsd(p.cost / p.sessions)} a session` : '',
+    },
+    {
+      label: 'with Claude',
+      value: fmtDuration(p.worked, { days: false }),
+      detail: p.sessions ? `${fmtDuration(p.worked / p.sessions, { days: false })} a session` : '',
+    },
+  ]
+  if (commits !== null) {
+    columns.push({ label: 'commits', value: `${commits}`, detail: commitsToday !== null ? `${commitsToday} today` : '' })
+  }
+
+  return columns
+}
+
 type Els = { Box: any; Text: any }
+
+/** Each column as wide as the panel's width shared among the five a panel has at most. */
+export const columnWidth = (bodyColumns: number) => Math.max(12, Math.floor(bodyColumns / 5))
 
 export function drawPanel(els: Els, columns: Column[], width: number) {
   const { Box, Text } = els

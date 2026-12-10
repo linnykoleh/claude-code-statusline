@@ -10,7 +10,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { registerAgentRows } from './agent-row'
 import { dayOf, fmtDuration, fmtTokens, fmtUsd, parseTs } from './format'
-import { drawPanel, totalsColumns } from './panel'
+import { columnWidth, drawPanel, projectColumns, totalsColumns } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
 import type { AgentsSummary, Activity, Limit, Pr, Snapshot } from './rows'
 import {
@@ -21,6 +21,7 @@ import type { Paths, SessionData } from './sources'
 import { mondayOf } from './totals'
 import type { Totals } from './totals'
 import { newState, speed } from './transcript'
+import type { OpenPanel } from '../types'
 
 type $ = EngineInterface
 type Settings = { issueUrl: string; repoDirs: string[] }
@@ -66,8 +67,8 @@ const stamps: Record<'frame' | 'git' | 'slow' | 'totals', Stamp> = {
   totals: { at: 0, busy: false },
 }
 let ticker: { cancel(): void } | undefined
-// whether the totals panel above the prompt is open; kept across reloads
-const totalsOpen = atom({ plugin: 'statusline', key: 'totalsOpen' } as const, false)
+// which panel above the prompt is open, if any: one at a time, as tabs; kept across reloads
+const openPanel = atom({ plugin: 'statusline', key: 'openPanel' } as const, null)
 
 export const register: Register = on => {
   registerAgentRows(on)
@@ -99,22 +100,30 @@ export const register: Register = on => {
     return rows.length ? drawRows({ Box, Text, Link }, rows) : next(e)
   })
 
-  // the band above the prompt: a Totals button, and the panel it opens
+  // the band above the prompt: the Project and Totals buttons, and the panel the pressed one opens
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
-    const isOpen = await read($, totalsOpen)
-    const button = (
-      <Button key="totals" plain label={isOpen ? 'Totals ▴' : 'Totals ▾'} onPress={() => update($, totalsOpen, open => !open)} />
+    const open = await read($, openPanel)
+    const toggle = (panel: OpenPanel) => update($, openPanel, now => (now === panel ? null : panel))
+    const buttons = (
+      <Box flexDirection="row" justifyContent="flex-end" columnGap={2}>
+        <Button key="project" plain label={open === 'project' ? 'Project ▴' : 'Project ▾'} onPress={() => toggle('project')} />
+        <Button key="totals" plain label={open === 'totals' ? 'Totals ▴' : 'Totals ▾'} onPress={() => toggle('totals')} />
+      </Box>
     )
-    if (!isOpen) return <Box flexDirection="row" justifyContent="flex-end">{button}</Box>
-    const usage = await $.session.usage()
-    const width = Math.max(12, Math.floor(e.props.bodyColumns / 5))
+    if (!open) return buttons
+    await ensureSession($)
+    const width = columnWidth(e.props.bodyColumns)
+    const columns =
+      open === 'project'
+        ? projectColumns(project, totals?.projects[projectFolder] ?? null, projectCommits, commitsToday)
+        : totalsColumns(totals, { cost: (await $.session.usage()).cost?.usd ?? null, tokens: session.main.tokens }, weekCommits, width)
 
     return (
       <Box flexDirection="column">
-        <Box flexDirection="row" justifyContent="flex-end">{button}</Box>
-        {drawPanel({ Box, Text }, totalsColumns(totals, { cost: usage.cost?.usd ?? null, tokens: session.main.tokens }, weekCommits, width), width)}
+        {buttons}
+        {drawPanel({ Box, Text }, columns, width)}
       </Box>
     )
   })
@@ -200,6 +209,7 @@ async function readSlow($: $): Promise<void> {
 async function readTotals($: $): Promise<void> {
   where ??= await paths($)
   const now = await $.clock.now()
+  readLimits((await $.session.usage()).rateLimits) // the burn rate's window is the 5-hour limit's: know it first
   totals = await scanTotals($, where, now, fiveHourResets())
   const repos = await recentRepos($, totals, settings.repoDirs, where.home)
   weekCommits = await countCommits($, repos, mondayOf(now))
@@ -236,20 +246,32 @@ async function readSettings($: $, p: Paths): Promise<Settings> {
   }
 }
 
+/** The 5-hour and weekly limits the engine reports, kept while a moment reports none. */
+function readLimits(rateLimits: readonly { kind: string; percentUsed: number; resetsAt?: string }[]): Limit[] {
+  const limits = rateLimits
+    .filter(l => LIMITS[l.kind])
+    .map(l => ({ label: LIMITS[l.kind]!, percent: l.percentUsed, resetsAt: parseTs(l.resetsAt) }))
+  if (limits.length) knownLimits = limits
+
+  return limits
+}
+
 function fiveHourResets(): number | null {
   return knownLimits.find(l => l.label === '5h')?.resetsAt ?? null
 }
 
 // --- the snapshot a drawing reads ---
 
+/** What the session is, read now where a drawing comes before the first tick. */
+async function ensureSession($: $): Promise<void> {
+  if (!sessionId) await run(stamps.frame, await $.clock.now(), 0, () => readSession($))
+}
+
 async function snapshot($: $): Promise<Snapshot> {
-  if (!sessionId) await run(stamps.frame, await $.clock.now(), 0, () => readSession($)) // drawn before the first tick
+  await ensureSession($)
   const [now, usage, info] = await Promise.all([$.clock.now(), $.session.usage(), $.session.info()])
   const s = session.main
-  const limits = usage.rateLimits
-    .filter(l => LIMITS[l.kind])
-    .map(l => ({ label: LIMITS[l.kind]!, percent: l.percentUsed, resetsAt: parseTs(l.resetsAt) }))
-  if (limits.length) knownLimits = limits
+  const limits = readLimits(usage.rateLimits)
   const shown = (limits.length ? limits : knownLimits).map(l => (l.resetsAt !== null && l.resetsAt <= now ? { ...l, percent: 0, resetsAt: null } : l))
   const status = info.state?.status
   const activity: Activity =
@@ -299,7 +321,6 @@ async function snapshot($: $): Promise<Snapshot> {
     commitsToday,
     pr,
     totals,
-    projectTotals: totals?.projects[projectFolder] ? { ...totals.projects[projectFolder]!, commits: projectCommits } : null,
     weekCommits,
   }
 }

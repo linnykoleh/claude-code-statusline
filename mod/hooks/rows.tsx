@@ -7,7 +7,7 @@ import type { Color } from 'claude-code'
 import {
   SPINNER, barCells, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
 } from './format'
-import type { ProjectTotals, Totals } from './totals'
+import type { Totals } from './totals'
 import type { RunningTool, Todo, Turn, TurnNow } from './transcript'
 
 export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
@@ -54,7 +54,6 @@ export type Snapshot = {
   commitsToday: number | null
   pr: Pr | null
   totals: Totals | null
-  projectTotals: (ProjectTotals & { commits: number | null }) | null
   weekCommits: { commits: number; repos: number } | null
 }
 
@@ -304,19 +303,12 @@ export function workRow(s: Snapshot): Row {
   return { left: [work, todoPart(s.todos)] }
 }
 
-// --- row 5: totals of many sessions ---
+// --- row 5: today, this week and the burn rate of all projects ---
 
 export function totalsRow(s: Snapshot): Row {
   const t = s.totals
   if (!t) return { left: [] }
-  const left: Part[] = []
-  const p = s.projectTotals
-  if (p) {
-    const bits = [fmtUsd(p.cost), `${p.sessions} session${p.sessions === 1 ? '' : 's'}`]
-    if (p.worked) bits.push(`${fmtDuration(p.worked, { days: false })} with Claude`)
-    if (p.commits !== null) bits.push(`${p.commits} commit${p.commits === 1 ? '' : 's'}`)
-    left.push([{ text: 'Project ' }, dim(bits.join(' · '))])
-  }
+  const left: Part[] = [] // the project over all its sessions is a panel of its own, under the Project button
   let today = fmtUsd(t.today.cost)
   if (t.today.cost !== null && t.avgDayCost) today += ` (${Math.trunc((t.today.cost / t.avgDayCost) * 10) / 10}× avg)`
   left.push([{ text: 'Today ' }, dim(today)])
