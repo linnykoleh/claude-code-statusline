@@ -1,12 +1,9 @@
 .DS_Store
 .idea/
-.venv/
-__pycache__/
-.pytest_cache/
-dist/
-*.egg-info/
-uv.lock
+node_modules/
+# the API's types, which Claude Code lays here when it loads the mod from this folder
+.claude-plugin/types/
+# notes kept locally
 /docs/todo.md
 /docs/lessons.md
 /tasks/
-/mod/tsconfig.json

@@ -1,15 +1,19 @@
-# Tools for working on claude-code-statusline:  mise install
+# Tools for working on the statusline mod:  mise install
 [tools]
-uv = "latest"
+node = "22"
 
 [tasks.test]
-description = "Run the tests"
-run = "uv run --group dev pytest -q"
+description = "Run the mod's tests in Claude Code's test kit"
+run = "claude plugin test ."
 
-[tasks.install]
-description = "Install claude-code-statusline from this checkout and make it Claude Code's status line"
-run = "./install.sh"
+[tasks.validate]
+description = "Check the manifests and the hooks module as Claude Code loads them"
+run = "claude plugin validate ."
 
-[tasks.uninstall]
-description = "Restore the previous status line and remove claude-code-statusline"
-run = "./install.sh --uninstall"
+[tasks.typecheck]
+description = "Type-check the mod; `claude --plugin-dir .` lays the API's types in .claude-plugin/types first"
+run = "npx -y -p typescript@5 tsc -p ."
+
+[tasks.demo]
+description = "Draw demo/statusline.png, demo/social-preview.png and the plugin's icon; needs Chrome and MesloLGS NF"
+run = "npx -y tsx demo/make-demo.ts"

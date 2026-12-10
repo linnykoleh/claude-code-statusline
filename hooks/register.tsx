@@ -23,7 +23,6 @@ import { newState, speed } from './transcript'
 import type { OpenPanel } from '../types'
 
 type $ = EngineInterface
-type Settings = { issueUrl: string }
 type Stamp = { at: number; busy: boolean }
 
 const FRAME_MS = 1000
@@ -35,7 +34,7 @@ const LIMITS: Record<string, string> = { five_hour: '5h', seven_day: 'Week' }
 
 // What the module keeps; a reload starts it over and the timers fill it again within seconds.
 let where: Paths | null = null
-let settings: Settings = { issueUrl: '' }
+let issueUrl = '' // the plugin's option: the tracker's URL with {key}
 let sessionId = ''
 let transcript = ''
 let session: SessionData = { main: newState(), agents: {} }
@@ -69,7 +68,8 @@ let ticker: { cancel(): void } | undefined
 // which panel above the prompt is open, if any: one at a time, as tabs; kept across reloads
 const openPanel = atom({ plugin: 'statusline', key: 'openPanel' } as const, null)
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  issueUrl = typeof options.issueUrl === 'string' ? options.issueUrl : ''
   registerAgentRows(on)
 
   on('session.start', async ($, e, next) => {
@@ -173,7 +173,6 @@ async function readSession($: $): Promise<void> {
     session = { main: newState(), agents: {} }
     agentsSeen.clear()
     promptCost = { start: null, base: null, cost: null }
-    settings = await readSettings($, where)
     stamps.git.at = stamps.slow.at = 0
   }
   model = current
@@ -248,17 +247,6 @@ async function settingsEffort($: $, p: Paths): Promise<string> {
   }
 }
 
-async function readSettings($: $, p: Paths): Promise<Settings> {
-  // the settings of claude-code-statusline 0.x, kept where they were
-  try {
-    const raw = JSON.parse((await $.fs.read(`${p.home}/.config/claude-code-statusline/config.json`)) as string)
-
-    return { issueUrl: typeof raw.issue_url === 'string' ? raw.issue_url : '' }
-  } catch {
-    return { issueUrl: '' }
-  }
-}
-
 /** The 5-hour and weekly limits the engine reports, kept while a moment reports none. */
 function readLimits(rateLimits: readonly { kind: string; percentUsed: number; resetsAt?: string }[]): Limit[] {
   const limits = rateLimits
@@ -304,7 +292,7 @@ async function snapshot($: $): Promise<Snapshot> {
     project,
     branch: branch.branch,
     dirty: branch.dirty,
-    issueUrl: settings.issueUrl,
+    issueUrl,
     title: s.title || s.aiTitle,
     elapsedMs: now - usage.startedAt,
     cost,

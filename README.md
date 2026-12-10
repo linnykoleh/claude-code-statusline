@@ -1,416 +1,205 @@
 # claude-code-statusline
 
-**A status line for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) that shows what every prompt costs,
-and why.** Context and the 5-hour and weekly usage limits, the tools and subagents at work, todos, lines changed,
-commits and pull requests, and the tokens and dollars of this session, this project and all your projects, today, this
-week and over months.
+**The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
+and why.** Context and the 5-hour and weekly usage limits, the prompt at work and its tools, lines changed, commits
+and the pull request, the prompt cache, agents and skills, the burn rate; panels with this project's totals and those
+of today, this week, 30 days and 6 months; and what each running agent costs.
 
 [![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
-![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
-![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![claude-code-statusline in a terminal: model, effort, branch and session time; context and usage limit bars; what the session does, the prompt it works on, running, failed and finished tools; how many subagents run and of which types; the current todo; lines changed, commits, the pull request and tokens; the project over all its sessions; usage today, over 30 days and 6 months; commits this week; the burn rate; under it, the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal: the Totals panel open above the prompt; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost and tools; lines changed, commits, the pull request, pills for the prompt cache, agents and skills, and the current todo; the burn rate; and the running agents with their token graph, context, cost and time](demo/statusline.png)
 
-*Made-up data. Lines with nothing to show are left out, and every line can be turned off.*
+*Made-up data.*
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/main/install.sh | bash
 ```
-
-## Why this one
-
-- **What a prompt costs.** `◐ #12 1m 14s · $0.42`: the prompt Claude works on, for how long, and its dollars so far.
-  While Claude waits for you it shows how long the prompt cache stays warm, and how many tokens the next prompt writes
-  again once it has gone cold. [What a prompt costs](#what-a-prompt-costs) shows where the money goes.
-- **Your usage limits from the first second.** Bars for the context and the 5-hour and weekly limits, with when they
-  reset, in every session, before its first request too.
-- **This project and all of them.** Tokens, cost, sessions and commits of this project over all its sessions; tokens and
-  cost of all your projects today, over 30 days and 6 months, and the burn rate in the window of your 5-hour limit.
-  The numbers match [ccusage](https://github.com/ryoppippi/ccusage).
-- **What Claude does now.** The running tools and subagents, the current todo, failed and refused tool calls, API
-  errors, and hooks and MCP servers that failed.
-- **Your work.** Lines changed, your commits today in this project and this week in all your repositories, and the
-  branch's pull request with its review state.
-- **One command to install.** The computer needs only `curl`: the script brings Python and the rest. Plain Python, no
-  dependencies; a run takes about 0.08 s.
-- **Stays on your machine.** It reads what Claude Code passes it, the transcripts and git. The only network request
-  downloads the public price table, once a week, and git runs without the hooks and filters a repository's own config
-  names.
-
-What every part means: [Reading the status line](#reading-the-status-line). A sound when Claude is done or needs you:
-[see here](#a-sound-when-claude-is-done-or-needs-you).
+/plugin install statusline --marketplace linnykoleh/claude-code-statusline
+```
 
 ## Install
 
-One command, on macOS or Linux:
+At the prompt of a Claude Code session in a terminal:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/main/install.sh | bash
+```
+/plugin install statusline --marketplace linnykoleh/claude-code-statusline
 ```
 
-The computer needs only `curl` and Claude Code: no Python, Homebrew or administrator rights. The script installs
-what is missing, then the `claude-code-statusline` command, and makes it Claude Code's status line:
-
-| What | Why | How |
-|---|---|---|
-| [uv](https://docs.astral.sh/uv/) | installs and runs `claude-code-statusline` in its own environment | `mise use -g uv`, else Homebrew, else uv's own installer into `~/.local/bin` |
-| Python | runs `claude-code-statusline` (3.9 or later) | downloaded by uv for `claude-code-statusline` alone; a Python already on the computer is not used |
-| `claude-code-statusline` | this tool, no other packages | `uv tool install` |
-| the status line | Claude Code runs `claude-code-statusline` on every status line update | `claude-code-statusline install` backs up `~/.claude/settings.json`, sets `claude-code-statusline` as the status line command and keeps your previous status line for `uninstall` to put back |
-
-The new lines appear on Claude Code's next status line update: send a message or restart Claude Code.
-
-When `~/.local/bin` is not on your PATH yet, the script adds it in your shell's profile (`uv tool update-shell`):
-open a new terminal to run `claude-code-statusline` yourself. Claude Code does not need it, it runs
-`claude-code-statusline` by its full path.
-
-git is optional: without it the issue key from the branch is not shown and the commit counts stay at 0. On macOS
-git comes with the Command Line Tools (`xcode-select --install`). On Ubuntu and Debian `curl` may be missing:
-`sudo apt install curl`.
-
-Already have uv? Install directly, then make it the status line:
+Answer `y` to add the marketplace, then pick the user scope. The status line is there at once, in this session and
+every session after. From a shell instead:
 
 ```bash
-uv tool install https://github.com/linnykoleh/claude-code-statusline/archive/refs/heads/main.tar.gz
-# or, with git: pipx install git+https://github.com/linnykoleh/claude-code-statusline
-claude-code-statusline install
+claude plugin install statusline --marketplace linnykoleh/claude-code-statusline
 ```
 
-From a clone:
+It needs:
+
+- **Claude Code 2.1.341 or later**, in a terminal. It is a mod: it draws through Claude Code's plugin API, which is in
+  early access and may change between releases.
+- **A [Nerd Font](https://www.nerdfonts.com/) in the terminal** (MesloLGS NF, JetBrainsMono Nerd Font, …) for the
+  pills' round ends and icons. Without one they show as boxes.
+- **git** for the branch, lines changed and commits; **gh**, signed in, for the pull request; **curl** for the price
+  table. Each is optional: what it gives is left out without it.
+
+The mod draws the whole status line. A `statusLine` command in your settings is hidden under it and still runs:
+remove it to save that.
+
+### From the Python command (0.x)
+
+Versions before 1.0.0 were a Python command named `claude-code-statusline`. Take it out, then install the mod:
 
 ```bash
-git clone https://github.com/linnykoleh/claude-code-statusline.git
-cd claude-code-statusline
-./install.sh          # or: mise run install
+claude-code-statusline uninstall               # puts back the status line you had before, removes its cache
+uv tool uninstall claude-code-statusline-cli   # or: pipx uninstall claude-code-statusline-cli
 ```
 
-## Upgrade
-
-Run the install command again, the same way you installed:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/main/install.sh | bash
-# or: uv tool upgrade --reinstall claude-code-statusline-cli
-# or: pipx reinstall claude-code-statusline-cli
-# or, in a clone: git pull && ./install.sh
-```
-
-The script prints the version change, for example `Upgraded claude-code-statusline 0.2.0 -> 0.3.0`.
-`claude-code-statusline --version` shows the version you have. Claude Code keeps using the same command, so there is
-nothing to set up again, with one exception:
-
-**0.2.0 renames the command** from `cc-statusline` to `claude-code-statusline`. Re-running the installer, or
-`claude-code-statusline install` after `uv tool upgrade --reinstall claude-code-statusline-cli`, moves Claude Code's
-status line to the new name and keeps the status line you had before for `uninstall`; until then Claude Code runs a
-command that is gone. Your settings and cache move to the new name by themselves, to `~/.config/claude-code-statusline`
-and `~/.cache/claude-code-statusline`. The environment variables change likewise: `CC_STATUSLINE_CONFIG` is now
-`CLAUDE_CODE_STATUSLINE_CONFIG` and `CC_STATUSLINE_OFFLINE` is `CLAUDE_CODE_STATUSLINE_OFFLINE`.
+The agent rows mod of 0.4 is part of this one: `claude plugin uninstall agent-rows@cc-statusline && claude plugin
+marketplace remove cc-statusline`. The `issue_url` setting is now the mod's **Issue link** option, see
+[Settings](#settings).
 
 ## Reading the status line
 
-The picture above, line by line. In it, Claude works on the twelfth prompt of a session in `payments-api`:
+The picture above, row by row. Claude works on the twelfth prompt of a session in `payments-api`:
 
 ```
-[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40
-Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week █████░░░░░░░░░ 38% (resets in 3d 4h)
-◐ #12 1m 14s · $0.42 · out 42 tok/s │ ◐ Edit: refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)
-Agents: ◐ 3 running: Explore ×2, Plan · 2 done │ 1.7M tok · $3.43 │ Explore ×3, Plan ×2
-▸ Add the retry limit (2/5)
-+97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)
-
-Project payments-api ──────────────────────────────────────────────────────────────────────
-  987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun
-All projects ──────────────────────────────────────────────────────────────────────────────
-  Today 21M tok · $36 (1.5× avg)  │  Last 30 days 516M tok · $723  │  Last 6 months 3B tok · $4.2k
-  This week: 9 commits · 3 repos · $59
-  Burn $11/h → ~$59 by 13:00
-
-⏺ main
-◯ ◐ Explore  Reading refund.py for the retry loop                     ▂▃▅▇█▆▄▅ · ctx 31% · $0.42 · 1m 12s · ↓ 62k
-◯ ◐ Explore  Grepping the refund handlers                                ▁▂▂▄▃▅▆▄ · ctx 24% · $0.31 · 58s · ↓ 48k
-◯ ◐ Plan  Weighing a cap of three retries                             ▄▅▆▅▃▄▅▆ · ctx 57% · $0.66 · 2m 5s · ↓ 114k
+Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
+(  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
+◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2
++97 −37 in 2 files · 3 commits today · PR #128 approved │ (  59m) │ (🤖 5 · $3.43) │ (  2) │ ▸ Add the retry limit (1/3)
+Burn $11/h → ~$56 by 17:05
 ```
 
-It has three parts. The first six lines are about **this session**. Under a blank row, `Project payments-api` sums up
-**all sessions in this project**, and `All projects` sums up **all your sessions in every project**. An item shows only
-when it has something to say, and `lines` in the [settings](#settings) turns whole lines off: each heading below gives
-the name of the line in brackets. Under the status line, Claude Code lists the agents that run, from `main` down; the
-[agent rows mod](#agent-rows) adds what each one costs and how it moves.
+A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first; a short window
+drops rows from the bottom.
 
-### This session
+**1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the turn,
+`fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the
+[Issue link](#settings) is set; the session's name, yours from `/rename` or the one Claude gave it. At the right edge,
+how long the session has run and what it has cost.
 
-**The session** (`session`): `[Opus 5.5 xhigh] │ payments-api git:(PAY-512-refund-retries*) │ Refund retries │ ⏱ 2h 14m │ $12.40`
+**2. Context and limits**, as pills. How full the context window is: a sun, a cloud from 50 % (amber), a storm from
+80 % (red). The 5-hour and weekly usage limits, blue, amber from 70 % and red from 90 %, with when each resets. A bar
+cell is 12.5 %, and any use lights one.
 
-| Part | Means |
+**3. The prompt.** The mark says what the session does: green and turning while Claude works, `◉ needs you` while a
+permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
+long it has taken, what it has cost so far and how fast the last answer was written; while waiting, how long ago it
+ended. Then the skill at work, the (at most two) tools running now with the file or pattern they work on, the last
+call that failed, calls that were refused, API errors, failing hooks and MCP servers that dropped, and the four tools
+used most, with how many of their calls failed.
+
+**4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
+git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
+Your commits today in this repository and the branch's pull request with its review state. Then the pills: how long
+the prompt cache stays warm (amber in its last minute; once cold, how many tokens the next prompt writes again), the
+agents of the session and what they cost (purple while one runs), the skills it loaded. Last, the todo at work and how
+many are done.
+
+**5. The burn rate**: what the current 5-hour window costs an hour, and where it ends up when the window resets.
+
+### Project and Totals
+
+Two buttons above the prompt open a panel each, one at a time; click the open one again to close it. Without a mouse:
+`ctrl+x tab` to the band, then Enter.
+
+| Panel | Columns |
 |---|---|
-| `[Opus 5.5 xhigh]` | the model and its effort level. `max·turn`, in yellow: a skill or ultrathink raised the effort for this prompt. `fast`: fast mode is on. `no think`: thinking is off |
-| `payments-api` | the project: the folder the session runs in |
-| `git:(PAY-512-refund-retries*)` | the git branch. `*`: there are changes not committed yet. The issue key, `PAY-512`, is a link to your tracker when `issue_url` is set |
-| `Refund retries` | the session's name: the one you gave it with `/rename`, else the one Claude made up |
-| `⏱ 2h 14m` | how long the session has been open |
-| `$12.40` | what the whole session has cost so far, at API list prices (see [Colours, cost and commits](#colours-cost-and-commits)) |
+| **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
+| **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 
-**Context and usage limits** (`context`): `Context █████████░░░░░ 61% │ 5h ████░░░░░░░░░░ 28% (resets in 2h 45m) │ Week …`
-
-| Part | Means |
-|---|---|
-| `Context █████████░░░░░ 61%` | how full the context window is: green below 50 %, yellow up to 80 %, red from 80 %. Since Claude Code 2.1.336 the share is of the room before Claude Code compacts the conversation, or of the whole window when auto-compact is off. 0 % until the first request |
-| `5h ████░░░░░░░░░░ 28% (resets in 2h 45m)` | how much of your 5-hour usage limit is used, and when the window resets. Blue, yellow from 70 %, red from 90 %. Pro and Max plans only |
-| `Week █████░░░░░░░░░ 38% (resets in 3d 4h)` | the same for the weekly limit |
-
-**What Claude does now** (`tools`): `◐ #12 1m 14s · $0.42 · out 42 tok/s │ ◐ Edit: refund.py │ ✗ Bash │ ✓ Read ×6`
-
-| Part | Means |
-|---|---|
-| `◐ #12 1m 14s · $0.42 · out 42 tok/s` | the session's state and the prompt it is about. The mark, as in [Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): **◐ green, turning**: Claude is working. **◉ pink**, with `needs you`: Claude waits for your answer (a permission prompt, a question). **○ blue**: Claude is done and waits for your next prompt. `#12`: your twelfth prompt in this session. `1m 14s`: how long Claude has worked on it so far, and once it is done, how long it took. `$0.42`: what this prompt has cost (see [What a prompt costs](#what-a-prompt-costs)). `out 42 tok/s`: how fast Claude wrote its last answer to this prompt, in tokens per second |
-| `idle 3m · cache 2m` | while Claude waits for you: since when, and how long the prompt cache stays warm. `cache cold, next prompt +450k tok`: the cache has expired, so your next prompt writes the whole conversation to it again, which costs more |
-| `skill tdd` | the skill at work in this prompt |
-| `◐ Edit: refund.py` | the tools running now (at most two) and what they work on: a file, a pattern, a host. A shell command is not shown, only `Bash` |
-| `✗ Bash` | the last tool call that failed in this prompt |
-| `⊘ 1 auto-blocked` | tool calls refused in this prompt: `auto-blocked` by the auto mode's classifier, `rejected` by you, `blocked by rule` by a permission rule |
-| `⚠ API 429 ×2 · hook ✗ Stop · MCP ✗ jira` | other trouble in this prompt: API errors (429 is a rate limit), hooks that failed, MCP servers that dropped |
-| `✓ Read ×6`, `✓ Bash ×12 (2✗)` | the four tools the session used most, how many times, and how many of those calls failed |
-
-`✗`, `⊘` and `⚠` stay until your next prompt. When the line is wider than the terminal, the parts at its end are left
-out, so the tool counts go first.
-
-**Subagents** (`agents`): `Agents: ◐ 3 running: Explore ×2, Plan · 2 done │ 1.7M tok · $3.43 │ Explore ×3, Plan ×2`
-
-| Part | Means |
-|---|---|
-| `◐ 3 running: Explore ×2, Plan` | how many subagents run now, and of which types. The yellow mark turns while they run, also when the session itself waits; with the [agent rows mod](#agent-rows) each running agent under the prompt turns its own. Claude Code lists each of them there, with what it does and for how long, so the line does not repeat that |
-| `2 done` | how many subagents have finished |
-| `1.7M tok · $3.43` | the tokens they all used and what they cost |
-| `Explore ×3, Plan ×2` | the session's subagents by type. When the line is too wide, the last types go first: `Explore ×3 +1` |
-
-A subagent runs until Claude Code marks it finished, or until a workflow's journal says it ended. Otherwise its
-transcript tells: one that wrote in the last minute runs, and so, for up to 15 minutes, does one that waits for the
-API's answer or for a tool's result, such as a long test run.
-
-**Todos** (`todos`): `▸ Add the retry limit (2/5)`: the todo Claude is working on, and how many of the list are done.
-`✓ All done` when the list is finished.
-
-**Work** (`work`): `+97 −37 in 2 files │ 3 commits today │ PR #128 approved │ Tokens 1.9M (in 12k · out 210k · cache 1.7M)`
-
-| Part | Means |
-|---|---|
-| `+97 −37 in 2 files` | the lines Claude and its subagents added and removed in this session, and in how many files: only files in the project's repository that git does not ignore, not what they write elsewhere for their own work, such as scripts in a scratchpad |
-| `3 commits today` | your commits today in this project's repository, in all its sessions, not only in this one; left out when the project is not a git repository |
-| `PR #128 approved` | the branch's pull request (`MR !56` for a GitLab merge request) and its review state: approved green, changes requested red, pending and draft dim. A link to it |
-| `Tokens 1.9M (in 12k · out 210k · cache 1.7M)` | the tokens this session used: input, output, and the prompt cache (written and read) |
-
-### This project
-
-**Project** (`project`): `Project payments-api ───` and under it
-`987M tok · $1.3k · 61 sessions · 1h 48m with Claude · 5 commits · since 11 Jun`
-
-| Part | Means |
-|---|---|
-| `987M tok · $1.3k` | the tokens and cost of all sessions in this project, their subagents included |
-| `61 sessions` | how many Claude Code sessions ran in this project |
-| `1h 48m with Claude` | how long Claude worked on your prompts here, added up over the sessions; sessions that ran at the same time add up too |
-| `5 commits` | your commits in the project's repository since that day |
-| `since 11 Jun` | the day the oldest transcript of the project is from. Claude Code deletes older transcripts (see [Troubleshooting](#troubleshooting)) |
-
-Shown for the projects you worked in during the last 30 days. It is counted in the background, at most every 5 minutes.
-
-### All your projects
-
-**All projects** (`all_projects` for the whole section; `usage`, `week`, `burn` for its lines): `All projects ───` and
-the lines under it count all your sessions in every project.
-
-| Part | Means |
-|---|---|
-| `Today 21M tok · $36 (1.5× avg)` | the tokens and cost of all sessions today, and how today compares with your average day over the last 30 days |
-| `Last 30 days 516M tok · $723`, `Last 6 months 3B tok · $4.2k` | the same over the last 30 days and the last 6 months |
-| `This week: 9 commits · 3 repos · $59` | your commits since Monday, in how many repositories, and the cost since Monday |
-| `Burn $11/h → ~$59 by 13:00` | the cost per hour in the current window of your 5-hour limit, the one the `5h` bar counts, and where it will end up when that window resets at 13:00. Without a Pro or Max plan there is no limit, and the window is guessed as `ccusage blocks --active` guesses it, from the full hour |
+`/totals` prints the same in the transcript.
 
 ### Agent rows
 
-Since 1.0.0 the mod in [`mod/`](mod), `statusline`, is the whole status line in TypeScript: five rows under the prompt
-(model and branch; context and usage limits as pills; the prompt and its tools; lines changed, commits, cache, agents
-and skills; the burn rate), and `Project` and `Totals` buttons above the prompt that open this project's totals and
-those of today, this week, 30 days and 6 months. It replaces the Python command: install the mod and run
-`claude-code-statusline uninstall`. This README still describes the Python command; it is being rewritten for the mod.
+Claude Code lists the running agents under the prompt. The mod redraws each row with more of what the agent does:
 
-Claude Code lists each running agent under the prompt, with its type, what it does, how long it has run and its
-tokens. The mod redraws those rows with more of what an agent does:
-
-`◯ ◐ Explore  Reading refund.py for the retry loop      ▂▃▅▇█▆▄▅ · ctx 31% · $0.42 · 1m 12s · ↓ 62k`
+```
+◯ ◐ Explore  Reading refund.py for the retry loop            ▂▃▅▇█▆▄▅ · ctx 31% · $0.42 · 1m 12s · ↓ 62k
+```
 
 | Part | Means |
 |---|---|
-| `◯ ◐` | Claude Code's own mark of the row, then the mod's, yellow and turning while the agent runs; a row of an agent that does not run has none |
-| `Explore  Reading refund.py for the retry loop` | the agent's type, and what it does now as Claude Code sums it up |
-| `▂▃▅▇█▆▄▅` | how its tokens grew, a reading every 5 seconds, the last 8: a flat line is an agent that waits for a tool or has stopped |
+| `◐` | yellow and turning while the agent runs; a row of an agent that does not run has none |
+| `Explore  Reading refund.py …` | its type, and what it does now as Claude Code sums it up |
+| `▂▃▅▇█▆▄▅` | how its tokens grew, a reading every 5 seconds: a flat line is an agent waiting for a tool, or stopped |
 | `ctx 31%` | how full its context is: yellow from 50 %, red from 80 % |
-| `$0.42` | what the agent has cost |
-| `1m 12s` | how long it has run; a finished agent keeps the time it ended at |
-| `↓ 62k` | its tokens, as Claude Code counts them |
+| `$0.42` · `1m 12s` · `↓ 62k` | what it cost, how long it has run (a finished one keeps its time), its tokens |
 
-On a narrow terminal the summary is cut first, then the graph, the tokens, the context and the cost go, and the time
-stays. Install it from a clone, for all your sessions:
+On a narrow terminal the label is cut first, then the graph, the tokens, the context and the cost go; the time stays.
 
-```bash
-claude plugin install statusline --marketplace /path/to/claude-code-statusline/mod --scope user
-```
+### Colours
 
-Claude Code reads it from that folder, so `/reload-plugins` picks up a `git pull`. To remove it:
-`claude plugin uninstall statusline@cc-statusline --scope user && claude plugin marketplace remove cc-statusline`.
-Mods use Claude Code's plugin API, which is in early access and may change between releases; where the mod cannot
-draw a row (the desktop app, VS Code, the mobile apps), Claude Code's own row stays.
-
-### What a prompt costs
-
-The dollars next to a prompt (`○ #19 1m 38s · $1.19`) are what that prompt cost: the session's cost now, less its cost
-before you sent the prompt. Most of it is rarely Claude's answer itself. Each time Claude takes a step with a tool, it
-calls the API again and sends the whole conversation with it. One real prompt of 1 minute 38 seconds:
-
-| What | Tokens | Cost |
-|---|---|---|
-| Reading the conversation from the prompt cache: 11 calls of about 432k tokens each | 4,752,012 | $0.95 |
-| Claude's own answer (output) | 6,996 | $0.14 |
-| Writing to the prompt cache | 12,548 | $0.10 |
-
-So the longer a session, the more each prompt costs: start a new session or `/clear` for a new task. After a pause the
-cache goes cold (`cache cold, next prompt +450k tok`), and the next prompt writes the whole conversation to the cache
-again.
-
-The whole story, with what the prompt cache saves and what I do differently since:
-[Where the money goes in a Claude Code prompt](https://medium.com/@linnyk.oleh/where-the-money-goes-in-a-claude-code-prompt-70128b50eb1b) on Medium.
-
-### Colours, cost and commits
-
-Numbers are as dim as their labels, but for the session's time and cost on the first line and the titles of the
-project and all projects, which are in your terminal's own colour. Colour marks what to look at: the model and its
-effort cyan, what the session does green, pink or blue, running tools and agents yellow, lines added green and removed
-red, a failed call's `✗` red, a cache about to go cold or cold yellow, and the context and usage limit bars and their
-percentages by how full they are.
-
-**Cost** is what the tokens would cost at Anthropic API list prices. On a Pro or Max subscription you do not pay this; read it as a measure of how much work Claude did. Prices come from [LiteLLM's public price table](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json), the source [ccusage](https://github.com/ryoppippi/ccusage) uses, and the numbers match `ccusage daily`. The burn rate matches `ccusage blocks --active` only without a Pro or Max plan: ccusage starts its 5-hour blocks at a full hour, while Claude's limit starts its window at your first request, so the two can end up to an hour apart.
-
-**Commits** are counted in every git repo where you ran Claude Code in the last 30 days, with each repo's `user.email` as the author. Add folders with `repo_dirs` to count other repos too.
+The colours are Claude Code's own theme's, so the line follows your theme, light or dark. Numbers are as dim as their
+labels; colour is for state: what runs, what failed, what fills up.
 
 ## Settings
 
-Optional, in `~/.config/claude-code-statusline/config.json`:
+One option, **Issue link**: your tracker's URL with `{key}` where the issue key goes, such as
+`https://example.atlassian.net/browse/{key}`. With it, the key in a branch name like `PAY-512-refund-retries` is a
+link. Set it in `/config` (the row `statusline.issueUrl`), or from a shell:
 
-```json
-{
-  "issue_url": "https://tracker.example.com/browse/{key}",
-  "repo_dirs": ["~/code", "~/work"],
-  "lines": { "session": true, "context": true, "tools": true, "agents": true, "todos": true,
-             "work": true, "project": true, "all_projects": true, "usage": true, "week": true, "burn": false }
-}
+```bash
+echo '{"issueUrl":"https://example.atlassian.net/browse/{key}"}' | claude plugin configure statusline@claude-code-statusline --values-stdin
 ```
-
-| Key | Meaning |
-|---|---|
-| `issue_url` | link for the issue key; `{key}` is replaced with it. Without it the key is plain text |
-| `repo_dirs` | also count commits in every repo under these folders (up to 3 levels deep) |
-| `lines` | turn lines off; all are on unless set to `false`. `project` hides the project's section, `all_projects` the whole section of all projects, `usage`, `week` and `burn` single lines of it |
-| `base_command` | another status line command whose output goes above ours; not set unless you set it (0.1.0 kept the status line you had here and showed it above; the next install moves it to `previous_command`) |
-| `previous_command` | the status line you had before `claude-code-statusline install`; `claude-code-statusline uninstall` puts it back |
-| `refresh_interval_added` | set by `claude-code-statusline install` when it added `refreshInterval: 1` to the status line, so that Claude Code runs it every second, the least it allows: the working mark turns a quarter at each run, and what is counted in the background shows without a new prompt. A run takes about 0.08 s. An upgrade moves the 10 or 2 seconds that earlier versions added to 1; `uninstall` takes the interval out again only when this is set, and an interval you set yourself is never changed |
-
-Environment variables: `CLAUDE_CONFIG_DIR` (default `~/.claude`), `XDG_CACHE_HOME` (cache, default `~/.cache`), `CLAUDE_CODE_STATUSLINE_CONFIG` (settings file), `CLAUDE_CODE_STATUSLINE_OFFLINE=1` (never download prices).
-
-## A sound when Claude is done or needs you
-
-The status line only shows what happens; it plays no sound. Claude Code can, with its own
-[hooks](https://docs.anthropic.com/en/docs/claude-code/hooks): a command it runs at the moment something happens. Two
-are worth a sound: `Stop`, when Claude has finished its answer, and `Notification` with `permission_prompt`, when it
-waits for you to allow a tool. Add them to `~/.claude/settings.json`, next to any `hooks` you have there already.
-
-On macOS, with the system's own sounds (others to choose from are in `/System/Library/Sounds`):
-
-```json
-{
-  "hooks": {
-    "Stop": [
-      { "hooks": [{ "type": "command", "command": "afplay /System/Library/Sounds/Blow.aiff >/dev/null 2>&1 &" }] }
-    ],
-    "Notification": [
-      { "matcher": "permission_prompt",
-        "hooks": [{ "type": "command", "command": "afplay /System/Library/Sounds/Glass.aiff >/dev/null 2>&1 &" }] }
-    ]
-  }
-}
-```
-
-On Linux, with the freedesktop sound theme and PulseAudio or PipeWire (`paplay`):
-
-```json
-{
-  "hooks": {
-    "Stop": [
-      { "hooks": [{ "type": "command",
-                    "command": "paplay /usr/share/sounds/freedesktop/stereo/complete.oga >/dev/null 2>&1 &" }] }
-    ],
-    "Notification": [
-      { "matcher": "permission_prompt",
-        "hooks": [{ "type": "command",
-                    "command": "paplay /usr/share/sounds/freedesktop/stereo/dialog-information.oga >/dev/null 2>&1 &" }] }
-    ]
-  }
-}
-```
-
-The `&` at the end lets Claude Code go on without waiting for the sound to finish. The sound plays in every open
-session, so two sessions finishing at once play it twice. Claude Code can also tell you when it has waited for your
-next prompt for a minute (`idle_prompt`) or when an MCP server asks you something (`elicitation_dialog`): add a
-`Notification` entry with that matcher for a sound on those too.
 
 ## How it works
 
-- Claude Code runs `claude-code-statusline` on every status line update and passes the session as JSON on stdin: the model, the folder, the session's cost and time, how full the context is, and the usage limits.
-- Claude Code learns the usage limits from the API's answers, so a new session has none before its first request. The limits are your account's, the same in every session: the cache keeps the newest numbers any session has seen, and every session shows those, from its first second. A window that has reset since shows 0 %. Before Claude Code sends the first request, the context shows 0 % too.
-- The session's tools, todos, name, tokens, output speed and changed files come from its transcript, `~/.claude/projects/<project>/<session>.jsonl`. Each update reads only what was added since the previous one; the first update of a long session reads it in the background. Each response counts once, though Claude Code logs it in several records.
-- The branch and the `*` come from a `git status` that takes no locks, so it does not get in the way of your own git commands. Programs that a repository's own config names are not run: no fsmonitor hook, filter or gpg, and with git 2.45 or later no fetch either. A `.git` that came with a download cannot get them run by the status line looking at the folder.
-- Usage over days and months comes from all transcripts (sessions and their subagents). They are read in the background at most every 5 minutes, and every minute when your 5-hour window has just renewed and has no burn rate yet; only files that changed are read again. The agents line refreshes every 5 seconds. Rendering reads the cached numbers, so it stays fast.
-- Everything stays on your machine. The only network request downloads the public price table, once a week.
+- **From Claude Code:** the model, the folder, the context window, the usage limits, the session's cost, the prompt
+  cache, the agents with their cost, and whether the session works or waits.
+- **From the transcripts** in `~/.claude/projects`: the prompt, the tools, the todos, the session's name and the lines
+  changed, read from where the previous read stopped. All sessions are summed up in the background every five minutes
+  and cached per file in `~/.cache/claude-code-statusline-mod`; the first count reads your whole history and can take a
+  minute, and the totals show once it is done. Costs are counted as [ccusage](https://github.com/ryoppippi/ccusage)
+  counts them.
+- **From git**, run with the programs a repository's own config can name turned off (an fsmonitor, filters, gpg, a
+  bare repository planted in a download), and **gh** for the pull request, likewise.
+- **Prices** come from [LiteLLM's public price table](https://github.com/BerriAI/litellm), the one ccusage uses,
+  downloaded with curl once a week. Costs are what the tokens would cost on the API: an estimate, not your bill.
+
+Nothing else leaves your machine.
 
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/linnykoleh/claude-code-statusline/main/install.sh | bash -s -- --uninstall
-# or: claude-code-statusline uninstall && uv tool uninstall claude-code-statusline-cli
-# or, installed with pipx: claude-code-statusline uninstall && pipx uninstall claude-code-statusline-cli
+claude plugin uninstall statusline@claude-code-statusline
+claude plugin marketplace remove claude-code-statusline
+rm -rf ~/.cache/claude-code-statusline-mod
 ```
-
-This puts the status line you had before back in `~/.claude/settings.json` and removes the cache. A status line you have switched to since then stays as it is. Settings in `~/.config/claude-code-statusline` are kept, and uv stays installed.
 
 ## Troubleshooting
 
-- **`claude-code-statusline: command not found` after installing.** Open a new terminal: the script added `~/.local/bin` to PATH in your shell's profile, and a terminal opened before that does not see it. If it is still not found, run `uv tool update-shell` and open a new terminal. The status line works either way: Claude Code runs it by its full path.
-- **The lines do not appear.** Claude Code reloads the status line on its next update; send a message or restart it. Check that `~/.claude/settings.json` has `"statusLine": {"type": "command", "command": ".../claude-code-statusline"}`.
-- **Usage lines are missing right after installing.** `claude-code-statusline install` counts your transcripts once before it ends, which takes a few seconds per GB of history. If that failed or was interrupted, the count runs in the background instead and the lines appear at the first status line update after it.
-- **No context bar or usage limits.** Claude Code sends them in newer versions, and the limits only on Pro and Max plans. Update Claude Code; the other lines work without them.
-- **Old days are missing.** Claude Code deletes transcripts older than 30 days by default. Keep a year with `"cleanupPeriodDays": 365` in `~/.claude/settings.json`.
-- **Cost shows `$?`.** No price is known for a model yet, or the price table could not be downloaded.
-- **No `*` after the branch, though there are changes.** The repository's own config has a filter (git-crypt, nbstripout, git-lfs set up with `--local`) that `git status` would run to compare files, so the status line shows the branch alone. Changes inside submodules do not count either. git older than 2.26 shows no `*` at all.
-
-## See also
-
-[Claude Code Sessions](https://github.com/linnykoleh/claude-code-sessions): browse, search and resume all your
-Claude Code sessions across every project in the terminal, with what each one cost.
+- **Boxes instead of the pills' round ends and icons:** the terminal's font is not a Nerd Font.
+- **The panels say `still counting`:** the first count of your history has not finished yet.
+- **Nothing changes after a `git pull` in a clone you installed from:** run `/reload-plugins`.
+- **Nothing is drawn:** mods need Claude Code 2.1.341 or later in a terminal. `claude --debug` logs a hook that was
+  skipped, with why.
 
 ## Development
 
-```bash
-mise install          # uv
-mise run test         # or: uv run --group dev pytest -q
-echo '{}' | uv run claude-code-statusline
-uv run python demo/make_demo.py   # redraw demo/statusline.png on made-up data (needs Google Chrome or Chromium)
-claude plugin validate mod && claude plugin test mod   # the agent rows mod
+```
+.claude-plugin/   plugin.json (the mod and its option), marketplace.json, icon.png
+hooks/            the hooks module
+  register.tsx      the hooks and the timers that keep the numbers fresh
+  rows.tsx          the five rows      panel.tsx   the Project and Totals panels      agent-row.ts   the agent rows
+  sources.ts        reading transcripts, git, gh and the price table through Claude Code
+  transcript.ts     what a session does, from its transcript      totals.ts   the totals of all sessions
+  format.ts         numbers, times and outside text
+types/            what the mod keeps in Claude Code's state
+tests/            the tests, run in Claude Code's test kit
+demo/             make-demo.ts draws the README picture, the social preview and the icon from made-up data
 ```
 
-Bump `__version__` in `src/claude_code_statusline/__init__.py` with each release: the installer then prints the version
-change, and `uv tool upgrade` picks it up without `--reinstall`.
+Run the mod from a clone with `claude --plugin-dir .`: Claude Code reloads it as you save, and lays the API's types in
+`.claude-plugin/types/` for your editor. With [mise](https://mise.jdx.dev/):
 
-Code in `src/claude_code_statusline/`: `usage.py` reads transcripts, `stats.py` sums them up, `session.py` follows the current session, `agents.py` its subagents, `render.py` the text and colours, `cli.py` rendering, background refreshes and install. The agent rows mod is `mod/hooks/register.ts`. The
-demo draws its rows by hand, as the mod runs only inside Claude Code: keep `AGENT_ROWS` in `demo/make_demo.py` in step
-with it.
+```bash
+mise run test        # claude plugin test .
+mise run validate    # claude plugin validate .
+mise run typecheck   # tsc against the API's types
+mise run demo        # the pictures; needs Chrome and MesloLGS NF
+```
+
+## License
+
+[MIT](LICENSE)

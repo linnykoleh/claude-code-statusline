@@ -59,16 +59,24 @@ async function drawRow($: EngineInterface, surface: string, row: Row): Promise<s
   } else if (!endedAt.has(id)) {
     endedAt.set(id, now)
   }
-  const isRunning = status === 'running' // the status line's timer redraws every second, so the mark turns
 
-  const type = printable(row.type)
-  const mark = isRunning ? paint(YELLOW, TURNING[Math.floor(now / FRAME_MS) % TURNING.length]!) : ' '
-  const head = { text: `${TURNING[0]} ${type}  `, styled: `${mark} ${paint(BLUE, type)}  ` }
-
-  return fit(head, firstLine(row.label), rightItems(row, now), columns - 2 * depthOf(id))
+  return agentRowBody(row, now, endedAt.get(id), columns - 2 * depthOf(id))
 }
 
-function rightItems(row: Row, now: number): Item[] {
+/**
+ * A row's text with its styles: the mark while the agent runs (the status line's timer redraws every second, so it
+ * turns), its type and what it does, and on the right its numbers, fitted to `columns`. `ended` is when it was first
+ * seen ended, so its time stands still.
+ */
+export function agentRowBody(row: Row, now: number, ended: number | undefined, columns: number): string {
+  const type = printable(row.type)
+  const mark = String(row.status) === 'running' ? paint(YELLOW, TURNING[Math.floor(now / FRAME_MS) % TURNING.length]!) : ' '
+  const head = { text: `${TURNING[0]} ${type}  `, styled: `${mark} ${paint(BLUE, type)}  ` }
+
+  return fit(head, firstLine(row.label), rightItems(row, now, ended), columns)
+}
+
+function rightItems(row: Row, now: number, ended: number | undefined): Item[] {
   const items: Item[] = []
   const growth = spark(Array.isArray(row.tokenSamples) ? row.tokenSamples : [])
   if (growth) {
@@ -87,7 +95,7 @@ function rightItems(row: Row, now: number): Item[] {
     const cost = fmtUsd(usd)
     items.push({ text: cost, styled: dim(cost), keep: 3 })
   }
-  const elapsed = fmtElapsed((endedAt.get(row.id) ?? now) - row.startTime)
+  const elapsed = fmtElapsed((ended ?? now) - row.startTime)
   items.push({ text: elapsed, styled: dim(elapsed), keep: 4 })
   const count = `↓ ${fmtTokens(tokens)}`
   items.push({ text: count, styled: dim(count), keep: 1 })

@@ -1,0 +1,13 @@
+{
+  "name": "claude-code-statusline",
+  "description": "A status line for Claude Code that shows what every prompt costs, as a mod",
+  "owner": {
+    "name": "linnykoleh"
+  },
+  "plugins": [
+    {
+      "name": "statusline",
+      "source": "./"
+    }
+  ]
+}
