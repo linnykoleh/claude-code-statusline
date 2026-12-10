@@ -55,6 +55,7 @@ let change = { added: 0, removed: 0, files: 0 }
 let commitsToday: number | null = null
 let pr: Pr | null = null
 let totals: Totals | null = null
+let totalsResets: number | null = null // the end of the 5-hour window the totals were counted with
 let projectCommits: number | null = null
 let weekCommits: { commits: number; repos: number } | null = null
 let knownLimits: Limit[] = []
@@ -142,8 +143,11 @@ async function tick($: $): Promise<void> {
   $.ui.invalidate('ui.render')
   void run(stamps.git, now, GIT_MS, () => readGit($))
   void run(stamps.slow, now, SLOW_MS, () => readSlow($))
-  const burnStale = totals?.burn?.ends !== fiveHourResets() && fiveHourResets() !== null
-  void run(stamps.totals, now, burnStale ? BURN_RETRY_MS : TOTALS_MS, () => readTotals($))
+  // counted again at once when the 5-hour window becomes known or renews, so the burn rate is of that window; every
+  // minute while it has no rate yet (too early in the window); else every five minutes
+  const resets = fiveHourResets()
+  const every = totals && resets !== totalsResets ? 0 : resets !== null && totals?.burn?.ends !== resets ? BURN_RETRY_MS : TOTALS_MS
+  void run(stamps.totals, now, every, () => readTotals($))
 }
 
 /** Runs `work` when its period has passed and it is not already running. */
@@ -210,7 +214,9 @@ async function readTotals($: $): Promise<void> {
   where ??= await paths($)
   const now = await $.clock.now()
   readLimits((await $.session.usage()).rateLimits) // the burn rate's window is the 5-hour limit's: know it first
-  totals = await scanTotals($, where, now, fiveHourResets())
+  const resets = fiveHourResets()
+  totals = await scanTotals($, where, now, resets)
+  totalsResets = resets
   const repos = await recentRepos($, totals, settings.repoDirs, where.home)
   weekCommits = await countCommits($, repos, mondayOf(now))
 }
