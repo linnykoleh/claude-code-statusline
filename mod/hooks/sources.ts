@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { applyLine, newState, addChanged, utf8Length } from './transcript'
 import type { Lines, SessionState } from './transcript'
-import { LOOKBACK_MS, ownerSession, parseFile, summarize } from './totals'
+import { ownerSession, parseFile, summarize } from './totals'
 import type { FileUsage, Prices, Totals } from './totals'
 
 type $ = EngineInterface
@@ -369,30 +369,3 @@ export async function scanTotals($: $, p: Paths, now: number, limitResets: numbe
 
   return summarize(files, prices, now, limitResets)
 }
-
-/** Git repositories you ran Claude in during the last 30 days, plus those under `repoDirs`. */
-export async function recentRepos($: $, totals: Totals, repoDirs: string[], home: string): Promise<string[]> {
-  const repos = new Set<string>()
-  for (const t of Object.values(totals.projects)) {
-    if (!t.cwd) continue
-    const top = await repoTop($, t.cwd)
-    if (top) repos.add(top)
-  }
-  for (const d of repoDirs) {
-    const root = d.replace(/^~(?=\/|$)/, home)
-    const walk = async (dir: string, left: number) => {
-      const entries = await list($, dir)
-      if (entries.some(e => e.name === '.git')) {
-        repos.add(dir)
-
-        return
-      }
-      if (left > 0) for (const e of entries) if (e.kind === 'dir' && !e.name.startsWith('.')) await walk(`${dir}/${e.name}`, left - 1)
-    }
-    await walk(root, 2)
-  }
-
-  return [...repos].sort()
-}
-
-export { LOOKBACK_MS }

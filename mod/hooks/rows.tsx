@@ -54,7 +54,6 @@ export type Snapshot = {
   commitsToday: number | null
   pr: Pr | null
   totals: Totals | null
-  weekCommits: { commits: number; repos: number } | null
 }
 
 const SEP: Seg = { text: ' │ ', dim: true }
@@ -304,23 +303,14 @@ export function workRow(s: Snapshot): Row {
   return { left: [work, todoPart(s.todos)] }
 }
 
-// --- row 5: today, this week and the burn rate of all projects ---
+// --- row 5: the burn rate of the 5-hour window ---
 
+/** How fast the 5-hour window spends and where it ends up; today, the week and the project are panels above the prompt. */
 export function totalsRow(s: Snapshot): Row {
-  const t = s.totals
-  if (!t) return { left: [] }
-  const left: Part[] = [] // the project over all its sessions is a panel of its own, under the Project button
-  let today = fmtUsd(t.today.cost)
-  if (t.today.cost !== null && t.avgDayCost) today += ` (${Math.trunc((t.today.cost / t.avgDayCost) * 10) / 10}× avg)`
-  left.push([{ text: 'Today ' }, dim(today)])
-  let week = fmtUsd(t.week.cost)
-  if (s.weekCommits) week += ` · ${s.weekCommits.commits} commits · ${s.weekCommits.repos} repos`
-  left.push([{ text: 'Week ' }, dim(week)])
-  if (t.burn && t.burn.ends > s.now) {
-    left.push([{ text: 'Burn ' }, dim(`${fmtUsd(t.burn.perHour)}/h → ~${fmtUsd(t.burn.projected)} by ${clockOf(t.burn.ends)}`)])
-  }
+  const burn = s.totals?.burn
+  if (!burn || burn.ends <= s.now) return { left: [] }
 
-  return { left }
+  return { left: [[{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ~${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]] }
 }
 
 // --- all rows ---

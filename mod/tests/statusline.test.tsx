@@ -29,7 +29,6 @@ const SNAP: Snapshot = {
     last6m: { tokens: 3e9, cost: 4200 }, week: { tokens: 9e7, cost: 85 },
     burn: { perHour: 11, projected: 56, ends: Date.parse('2026-12-10T18:00:00') }, projects: {},
   },
-  weekCommits: { commits: 9, repos: 3 },
 }
 
 const lines = (s: Snapshot, columns: number, maxRows = 5) => buildRows(s, columns, maxRows).map(r => plainRow(r, columns))
@@ -46,7 +45,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   ].join(' '))
   expect(rows[2]).toStartWith('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)')
   expect(rows[3]).toBe('+97 −37 in 2 files · 3 commits today · PR #128 approved │ ▸ Add the retry limit (1/2)')
-  expect(rows[4]).toBe('Today $36 (1.5× avg) │ Week $85 · 9 commits · 3 repos │ Burn $11/h → ~$56 by 18:00') // the project is a panel
+  expect(rows[4]).toBe('Burn $11/h → ~$56 by 18:00') // today, the week and the project are panels above the prompt
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
@@ -66,7 +65,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
     speed: null, running: [], counts: {}, errors: {}, happened: null, agents: null, todos: [], added: 0, removed: 0,
-    files: 0, commitsToday: null, pr: null, totals: null, weekCommits: null, skills: 0,
+    files: 0, commitsToday: null, pr: null, totals: null, skills: 0,
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(3)
@@ -187,12 +186,12 @@ test('the project panel: cost, sessions, time with Claude and commits, each with
 })
 
 test('the Totals panel: a column a period, its cost and its tokens', () => {
-  const cols = totalsColumns(SNAP.totals, { cost: 10.9, tokens: [234, 135_000, 1_000_000, 25_000_000] }, { commits: 104, repos: 10 })
+  const cols = totalsColumns(SNAP.totals, { cost: 10.9, tokens: [234, 135_000, 1_000_000, 25_000_000] })
   expect(cols.map(c => `${c.label}: ${c.value}`)).toEqual([
     'session: $10.90', 'today: $36', 'this week: $85', 'last 30 days: $745', 'last 6 months: $4.2k',
   ])
   expect(cols[0]!.detail).toBe('26M tok · out 135k')
   expect(cols[1]!.detail).toBe('21M tok · 1.5× avg')
-  expect(cols[2]!.detail).toBe('104 commits · 10 repos')
+  expect(cols[2]!.detail).toBe('90M tok') // this week
   expect(cols[3]!.detail).toBe('500M tok') // the last 30 days
 })

@@ -1,6 +1,6 @@
 // The panels in the band above the prompt, each opened by its button: Project, this project over all its sessions;
-// Totals, a column for each period: the session, today, this week, the last 30 days, the last 6 months. Each column is a dim label, the value in bold, and a dim line of detail, as the band's other
-// panels read.
+// Totals, a column for each period: the session, today, this week, the last 30 days, the last 6 months. Each column
+// is a dim label, the value in bold, and a dim line of detail, as the band's other panels read.
 
 import { fmtDuration, fmtTokens, fmtUsd, printable } from './format'
 import type { ProjectTotals, Totals } from './totals'
@@ -10,7 +10,6 @@ export type Column = { label: string; value: string; detail: string }
 export function totalsColumns(
   t: Totals | null,
   session: { cost: number | null; tokens: readonly number[] },
-  weekCommits: { commits: number; repos: number } | null,
 ): Column[] {
   const [given = 0, out = 0, written = 0, read = 0] = session.tokens
   const columns: Column[] = [
@@ -24,11 +23,7 @@ export function totalsColumns(
   const ratio = t.today.cost !== null && t.avgDayCost ? ` · ${Math.trunc((t.today.cost / t.avgDayCost) * 10) / 10}× avg` : ''
   columns.push(
     { label: 'today', value: fmtUsd(t.today.cost), detail: `${fmtTokens(t.today.tokens)} tok${ratio}` },
-    {
-      label: 'this week',
-      value: fmtUsd(t.week.cost),
-      detail: weekCommits ? `${weekCommits.commits} commits · ${weekCommits.repos} repos` : `${fmtTokens(t.week.tokens)} tok`,
-    },
+    { label: 'this week', value: fmtUsd(t.week.cost), detail: `${fmtTokens(t.week.tokens)} tok` },
     { label: 'last 30 days', value: fmtUsd(t.last30.cost), detail: `${fmtTokens(t.last30.tokens)} tok` },
     { label: 'last 6 months', value: fmtUsd(t.last6m.cost), detail: `${fmtTokens(t.last6m.tokens)} tok` },
   )

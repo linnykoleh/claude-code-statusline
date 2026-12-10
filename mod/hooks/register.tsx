@@ -14,17 +14,16 @@ import { columnWidth, drawPanel, projectColumns, totalsColumns } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
 import type { AgentsSummary, Activity, Limit, Pr, Snapshot } from './rows'
 import {
-  branchStatus, changedFiles, countCommits, paths, projectChanges, pullRequest, recentRepos, repoTop, scanTotals,
+  branchStatus, changedFiles, countCommits, paths, projectChanges, pullRequest, repoTop, scanTotals,
   syncSession,
 } from './sources'
 import type { Paths, SessionData } from './sources'
-import { mondayOf } from './totals'
 import type { Totals } from './totals'
 import { newState, speed } from './transcript'
 import type { OpenPanel } from '../types'
 
 type $ = EngineInterface
-type Settings = { issueUrl: string; repoDirs: string[] }
+type Settings = { issueUrl: string }
 type Stamp = { at: number; busy: boolean }
 
 const FRAME_MS = 1000
@@ -36,7 +35,7 @@ const LIMITS: Record<string, string> = { five_hour: '5h', seven_day: 'Week' }
 
 // What the module keeps; a reload starts it over and the timers fill it again within seconds.
 let where: Paths | null = null
-let settings: Settings = { issueUrl: '', repoDirs: [] }
+let settings: Settings = { issueUrl: '' }
 let sessionId = ''
 let transcript = ''
 let session: SessionData = { main: newState(), agents: {} }
@@ -57,7 +56,6 @@ let pr: Pr | null = null
 let totals: Totals | null = null
 let totalsResets: number | null = null // the end of the 5-hour window the totals were counted with
 let projectCommits: number | null = null
-let weekCommits: { commits: number; repos: number } | null = null
 let knownLimits: Limit[] = []
 let promptCost = { start: null as number | null, base: null as number | null, cost: null as number | null }
 const agentsSeen = new Map<string, { type: string; cost: number | null; done: boolean }>()
@@ -119,7 +117,7 @@ export const register: Register = on => {
     const columns =
       open === 'project'
         ? projectColumns(project, totals?.projects[projectFolder] ?? null, projectCommits, commitsToday)
-        : totalsColumns(totals, { cost: (await $.session.usage()).cost?.usd ?? null, tokens: session.main.tokens }, weekCommits)
+        : totalsColumns(totals, { cost: (await $.session.usage()).cost?.usd ?? null, tokens: session.main.tokens })
 
     return (
       <Box flexDirection="column">
@@ -217,8 +215,6 @@ async function readTotals($: $): Promise<void> {
   const resets = fiveHourResets()
   totals = await scanTotals($, where, now, resets)
   totalsResets = resets
-  const repos = await recentRepos($, totals, settings.repoDirs, where.home)
-  weekCommits = await countCommits($, repos, mondayOf(now))
 }
 
 async function readAgents($: $): Promise<void> {
@@ -243,12 +239,9 @@ async function readSettings($: $, p: Paths): Promise<Settings> {
   try {
     const raw = JSON.parse((await $.fs.read(`${p.home}/.config/claude-code-statusline/config.json`)) as string)
 
-    return {
-      issueUrl: typeof raw.issue_url === 'string' ? raw.issue_url : '',
-      repoDirs: Array.isArray(raw.repo_dirs) ? raw.repo_dirs.filter((d: unknown) => typeof d === 'string') : [],
-    }
+    return { issueUrl: typeof raw.issue_url === 'string' ? raw.issue_url : '' }
   } catch {
-    return { issueUrl: '', repoDirs: [] }
+    return { issueUrl: '' }
   }
 }
 
@@ -327,7 +320,6 @@ async function snapshot($: $): Promise<Snapshot> {
     commitsToday,
     pr,
     totals,
-    weekCommits,
   }
 }
 
