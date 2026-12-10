@@ -41,9 +41,9 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   expect(rows[0]!.length).toBe(160)
   expect(rows[1]).toBe([
     pillOf(`${CLOUD} █████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h'),
-    pillOf(`${ROBOT} 5 · $3.43`), pillOf(`${SKILLS} 2`),
+    pillOf(`${ROBOT} 5 · $3.43`),
   ].join(' '))
-  expect(rows[2]).toStartWith('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)')
+  expect(rows[2]).toStartWith(`◐ #12 1m 13s · $0.42 · 42 tok/s │ ${pillOf(`${SKILLS} 2`)} │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)`)
   expect(rows[3]).toBe('+97 −37 in 2 files · 3 commits today · PR #128 approved │ ▸ Add the retry limit (1/2)')
   expect(rows[4]).toBe('Burn $11/h → ~$56 by 18:00') // today, the week and the project are panels above the prompt
 })
@@ -74,15 +74,15 @@ test('a new session without totals, transcript or limits still draws who and whe
   expect(rows.slice(1)).toEqual([pillOf(`${SUN} ░░░░░░░░ 0%`), '+0 −0'])
 })
 
-test('waiting: idle time on row 3, and a pill for the prompt cache: how long it stays warm, or what a cold one costs', () => {
+test('waiting: idle time and the prompt cache pill on row 3: how long it stays warm, or what a cold one costs', () => {
   const waiting: Snapshot = {
     ...SNAP, activity: 'waiting', running: [], turn: { n: 12, start: NOW - 120_000, busy: false, end: NOW - 60_000, took: 52_000 },
     cache: { warm: false, recache: 180_000 }, happened: null,
   }
-  expect(lines(waiting, 200)[2]).toStartWith('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ ✓ Read ×6')
-  expect(lines(waiting, 200)[1]).toContain(` ${pillOf(`${CACHE} cold · +180k tok`)} `)
+  expect(lines(waiting, 200)[2]).toStartWith(`○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ ${pillOf(`${CACHE} cold · +180k tok`)} │ ${pillOf(`${SKILLS} 2`)} │ ✓ Read ×6`)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
-  expect(lines(warm, 200)[1]).toContain(` ${pillOf(`${CACHE} 59m`)} `)
+  expect(lines(warm, 200)[2]).toContain(` │ ${pillOf(`${CACHE} 59m`)} │ `)
+  expect(lines(warm, 200)[1]).not.toContain(CACHE) // row 2 is the gauges and the agents
 })
 
 test('model ids read as names', () => {

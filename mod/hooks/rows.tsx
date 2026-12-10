@@ -128,7 +128,7 @@ export function identityRow(s: Snapshot): Row {
   return { left, right }
 }
 
-// --- row 2: gauges, as pills ---
+// --- pills: row 2's gauges, row 3's prompt cache and skills ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
@@ -167,6 +167,29 @@ const contextTint = (p: number): Tint => (p < 50 ? 'green' : p < 80 ? 'amber' : 
 const limitColor = (p: number): Color => (p < 70 ? 'suggestion' : p < 90 ? 'warning' : 'error')
 const limitTint = (p: number): Tint => (p < 70 ? 'blue' : p < 90 ? 'amber' : 'red')
 
+/** The prompt cache: how long it stays warm, or what the next prompt writes again once it went cold. */
+function cachePill(s: Snapshot): Part {
+  const tint = TINTS[s.light ? 'light' : 'dark']
+  const cache = s.cache
+  if (!cache) return []
+  const left = cache.expiresAt !== undefined ? cache.expiresAt - s.now : null
+  if (cache.warm && left !== null && left > 0) {
+    const soon = left < 60_000
+    const text = `${ICON.cache} ${fmtDuration(left / 1000)}`
+
+    return pill(tint[soon ? 'amber' : 'teal'], [soon ? paint('warning', text) : dim(text)])
+  }
+  const cold: Part = [paint('warning', `${ICON.cache} cold`)]
+  if (cache.recache && cache.recache > 0) cold.push(dim(` · +${fmtTokens(cache.recache)} tok`))
+
+  return pill(tint.amber, cold)
+}
+
+/** The skills the session loaded, by count. */
+function skillsPill(s: Snapshot): Part {
+  return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills} ${s.skills}`)]) : []
+}
+
 export function gaugesRow(s: Snapshot): Row {
   const tint = TINTS[s.light ? 'light' : 'dark']
   const pills: Part[] = []
@@ -181,18 +204,6 @@ export function gaugesRow(s: Snapshot): Row {
     if (limit.resetsAt !== null) inner.push(dim(` · ${fmtDuration((limit.resetsAt - s.now) / 1000)}`))
     pills.push(pill(tint[limitTint(p)], inner))
   }
-  const cache = s.cache
-  if (cache) {
-    const left = cache.expiresAt !== undefined ? cache.expiresAt - s.now : null
-    if (cache.warm && left !== null && left > 0) {
-      const soon = left < 60_000
-      pills.push(pill(tint[soon ? 'amber' : 'teal'], [soon ? paint('warning', `${ICON.cache} `) : dim(`${ICON.cache} `), soon ? paint('warning', fmtDuration(left / 1000)) : dim(fmtDuration(left / 1000))]))
-    } else if (!cache.warm || (left !== null && left <= 0)) {
-      const cold: Part = [paint('warning', `${ICON.cache} cold`)]
-      if (cache.recache && cache.recache > 0) cold.push(dim(` · +${fmtTokens(cache.recache)} tok`))
-      pills.push(pill(tint.amber, cold))
-    }
-  }
   const a = s.agents
   if (a && a.running + a.done > 0) {
     // how many there are and what they cost; the tint says whether any runs: the rows under the prompt name them
@@ -200,8 +211,6 @@ export function gaugesRow(s: Snapshot): Row {
     if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
     pills.push(pill(tint[a.running ? 'purple' : 'neutral'], inner))
   }
-  if (s.skills) pills.push(pill(tint.pink, [dim(`${ICON.skills} `), dim(`${s.skills}`)]))
-
   return { left: pills, sep: { text: ' ' } }
 }
 
@@ -237,6 +246,7 @@ export function nowRow(s: Snapshot): Row {
   if (busy && happened?.skill) {
     before.push([dim('skill '), paint('suggestion', clip(happened.skill.split(':').pop(), 30))])
   }
+  before.push(cachePill(s), skillsPill(s))
   const doing = s.running
     .filter(t => t.start !== null && s.now - t.start < RUNNING_TOOL_MS)
     .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
