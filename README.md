@@ -230,8 +230,14 @@ the lines under it count all your sessions in every project.
 
 ### Agent rows
 
+Since 1.0.0 the mod in [`mod/`](mod), `statusline`, is the whole status line in TypeScript: five rows under the prompt
+(model and branch; context and usage limits as pills; the prompt and its tools; lines changed, commits, cache, agents
+and skills; the burn rate), and `Project` and `Totals` buttons above the prompt that open this project's totals and
+those of today, this week, 30 days and 6 months. It replaces the Python command: install the mod and run
+`claude-code-statusline uninstall`. This README still describes the Python command; it is being rewritten for the mod.
+
 Claude Code lists each running agent under the prompt, with its type, what it does, how long it has run and its
-tokens. The optional mod in [`mod/`](mod) redraws those rows with more of what an agent does:
+tokens. The mod redraws those rows with more of what an agent does:
 
 `◯ ◐ Explore  Reading refund.py for the retry loop      ▂▃▅▇█▆▄▅ · ctx 31% · $0.42 · 1m 12s · ↓ 62k`
 
@@ -249,11 +255,11 @@ On a narrow terminal the summary is cut first, then the graph, the tokens, the c
 stays. Install it from a clone, for all your sessions:
 
 ```bash
-claude plugin install agent-rows --marketplace /path/to/claude-code-statusline/mod --scope user
+claude plugin install statusline --marketplace /path/to/claude-code-statusline/mod --scope user
 ```
 
 Claude Code reads it from that folder, so `/reload-plugins` picks up a `git pull`. To remove it:
-`claude plugin uninstall agent-rows@cc-statusline --scope user && claude plugin marketplace remove cc-statusline`.
+`claude plugin uninstall statusline@cc-statusline --scope user && claude plugin marketplace remove cc-statusline`.
 Mods use Claude Code's plugin API, which is in early access and may change between releases; where the mod cannot
 draw a row (the desktop app, VS Code, the mobile apps), Claude Code's own row stays.
 

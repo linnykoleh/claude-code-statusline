@@ -9,3 +9,4 @@ uv.lock
 /docs/todo.md
 /docs/lessons.md
 /tasks/
+/mod/tsconfig.json
