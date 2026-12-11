@@ -1,22 +1,30 @@
 # claude-code-statusline
 
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
-and why.** Context and the 5-hour and weekly usage limits, the prompt at work and its tools, lines changed, commits
-and the pull request, the prompt cache, agents and skills, the burn rate; panels with this project's totals and those
-of today, this week, 30 days and 6 months; and the session's agents with what each costs.
+and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its tools, the lines changed,
+commits and the pull request, the prompt cache, agents and skills, and the burn rate, in five rows under the prompt;
+panels with this project's totals, those of today, this week, 30 days and 6 months, and the session's agents.
 
-[![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
+[![Version](https://img.shields.io/github/v/release/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal: the Totals panel open above the prompt; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost and tools; lines changed, commits, the pull request, pills for the prompt cache, agents and skills, and the current todo; the burn rate; and the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills, and the current todo; the tools used most; and the running agents with their token graph, context, cost and time](demo/statusline.png)
 
 *Made-up data.*
 
 ```
 /plugin install statusline --marketplace linnykoleh/claude-code-statusline
 ```
+
+## Contents
+
+- [Install](#install) · [Update](#update) · [From the Python command (0.x)](#from-the-python-command-0x)
+- [Reading the status line](#reading-the-status-line): the five rows, the panels, the agent rows, colours
+- [Settings](#settings) · [Commands](#commands) · [How it works](#how-it-works)
+- [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Development](#development) ·
+  [Changelog](CHANGELOG.md)
 
 ## Install
 
@@ -27,23 +35,33 @@ At the prompt of a Claude Code session in a terminal:
 ```
 
 Answer `y` to add the marketplace, then pick the user scope. The status line is there at once, in this session and
-every session after. From a shell instead:
+in every session after. From a shell instead:
 
 ```bash
 claude plugin install statusline --marketplace linnykoleh/claude-code-statusline
 ```
 
-It needs:
+### Requirements
 
-- **Claude Code 2.1.341 or later**, in a terminal. It is a mod: it draws through Claude Code's plugin API, which is in
-  early access and may change between releases.
+- **Claude Code 2.1.341 or later**, in a terminal. This is a mod: it draws through Claude Code's plugin API, which is
+  in early access and may change between releases.
 - **A [Nerd Font](https://www.nerdfonts.com/) in the terminal** (MesloLGS NF, JetBrainsMono Nerd Font, …) for the
   pills' round ends and icons. Without one they show as boxes.
-- **git** for the branch, lines changed and commits; **gh**, signed in, for the pull request; **curl** for the price
-  table. Each is optional: what it gives is left out without it.
+- **git** for the branch, the lines changed and the commits; **gh**, signed in, for the pull request; **curl** for
+  the price table. Each is optional: what it gives is left out without it.
 
 The mod draws the whole status line. A `statusLine` command in your settings is hidden under it and still runs:
 remove it to save that.
+
+## Update
+
+```bash
+claude plugin marketplace update claude-code-statusline
+claude plugin update statusline@claude-code-statusline
+```
+
+Then `/reload-plugins` in a session that is open, or start a new one. To have Claude Code update it by itself: in a
+session, `/plugin`, open **Marketplaces**, pick `claude-code-statusline` and turn on auto-update.
 
 ### From the Python command (0.x)
 
@@ -54,9 +72,9 @@ claude-code-statusline uninstall               # puts back the status line you h
 uv tool uninstall claude-code-statusline-cli   # or: pipx uninstall claude-code-statusline-cli
 ```
 
-The agent rows mod of 0.4 is part of this one: `claude plugin uninstall agent-rows@cc-statusline && claude plugin
-marketplace remove cc-statusline`. The `issue_url` setting is now the mod's **Issue link** option, see
-[Settings](#settings).
+The agent rows mod of 0.4 is part of this one; remove it with
+`claude plugin uninstall agent-rows@cc-statusline && claude plugin marketplace remove cc-statusline`. The `issue_url`
+setting is now the mod's **Issue link** option: see [Settings](#settings).
 
 ## Reading the status line
 
@@ -65,16 +83,19 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 ```
 Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
-◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2
+◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
 +97 −37 in 2 files · 3 commits today · PR #128 approved │ (  59m) │ (🤖 5 · $3.43) │ (  2) │ ▸ Add the retry limit (1/3)
-Burn $11/h → ~$56 by 17:05
+✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ✓ Grep ×2
 ```
 
-A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first; a short window
-drops rows from the bottom.
+A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first, keeping what
+matters most (the time and cost of row 1, the burn rate of row 3, the alarms of row 5); a short window drops rows
+from the bottom.
 
-**1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the turn,
-`fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the
+### The five rows
+
+**1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the
+turn, `fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the
 [Issue link](#settings) is set; the session's name, yours from `/rename` or the one Claude gave it. At the right edge,
 how long the session has run and what it has cost.
 
@@ -86,17 +107,19 @@ cell is 12.5 %, and any use lights one.
 permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
 long it has taken, what it has cost so far and how fast the last answer was written; while waiting, how long ago it
 ended. Then the skill at work, the (at most two) tools running now with the file or pattern they work on, the last
-call that failed, calls that were refused, API errors, failing hooks and MCP servers that dropped, and the four tools
-used most, with how many of their calls failed.
+call that failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window
+costs an hour, and where it ends up when the window resets.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
 Your commits today in this repository and the branch's pull request with its review state. Then the pills: how long
-the prompt cache stays warm (amber in its last minute; once cold, how many tokens the next prompt writes again), the
-agents of the session and what they cost (purple while one runs; the Agents panel lists them), the skills it loaded. Last, the todo at work and how
-many are done.
+the prompt cache stays warm (amber in its last minute; once cold, how many tokens the next prompt writes again); the
+agents of the session and what they cost (purple while one runs); the skills it loaded. Last, the todo at work and
+how many are done.
 
-**5. The burn rate**: what the current 5-hour window costs an hour, and where it ends up when the window resets.
+**5. The alarms and the tools.** In yellow, what else went wrong in the prompt (`⚠ hook ✗ Stop`: API errors,
+failing hooks, MCP servers that dropped); then the four tools the session used most, with how many of their calls
+failed.
 
 ### Project, Totals and Agents
 
@@ -107,9 +130,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 |---|---|
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
-| **Agents** | every agent of the session, those that ended too: how many, how many run and what they cost, then a line each, the running first: its type and what it does, how its tokens grew, its context, cost, time and tokens |
-
-`/totals` prints the same in the transcript.
+| **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
 
 ### Agent rows
 
@@ -144,15 +165,21 @@ link. Set it in `/config` (the row `statusline.issueUrl`), or from a shell:
 echo '{"issueUrl":"https://example.atlassian.net/browse/{key}"}' | claude plugin configure statusline@claude-code-statusline --values-stdin
 ```
 
+## Commands
+
+| Command | Does |
+|---|---|
+| `/totals` | prints the five rows and the totals of the session, today, this week, 30 days, 6 months and this project in the transcript, where you can copy them |
+
 ## How it works
 
 - **From Claude Code:** the model, the folder, the context window, the usage limits, the session's cost, the prompt
   cache, the agents with their cost, and whether the session works or waits.
 - **From the transcripts** in `~/.claude/projects`: the prompt, the tools, the todos, the session's name and the lines
-  changed, read from where the previous read stopped. All sessions are summed up in the background every five minutes
-  and cached per file in `~/.cache/claude-code-statusline-mod`; the first count reads your whole history and can take a
-  minute, and the totals show once it is done. Costs are counted as [ccusage](https://github.com/ryoppippi/ccusage)
-  counts them.
+  changed, read from where the previous read stopped. All sessions are summed up in the background every five
+  minutes and cached per file in `~/.cache/claude-code-statusline-mod`; the first count reads your whole history and
+  can take a minute, and the totals show once it is done. Costs are counted as
+  [ccusage](https://github.com/ryoppippi/ccusage) counts them.
 - **From git**, run with the programs a repository's own config can name turned off (an fsmonitor, filters, gpg, a
   bare repository planted in a download), and **gh** for the pull request, likewise.
 - **Prices** come from [LiteLLM's public price table](https://github.com/BerriAI/litellm), the one ccusage uses,
@@ -172,7 +199,7 @@ rm -rf ~/.cache/claude-code-statusline-mod
 
 - **Boxes instead of the pills' round ends and icons:** the terminal's font is not a Nerd Font.
 - **The panels say `still counting`:** the first count of your history has not finished yet.
-- **Nothing changes after a `git pull` in a clone you installed from:** run `/reload-plugins`.
+- **A change does not show:** run `/reload-plugins`, or start a new session.
 - **Nothing is drawn:** mods need Claude Code 2.1.341 or later in a terminal. `claude --debug` logs a hook that was
   skipped, with why.
 
@@ -181,18 +208,21 @@ rm -rf ~/.cache/claude-code-statusline-mod
 ```
 .claude-plugin/   plugin.json (the mod and its option), marketplace.json, icon.png
 hooks/            the hooks module
-  register.tsx      the hooks and the timers that keep the numbers fresh
-  rows.tsx          the five rows      panel.tsx   the Project, Totals and Agents panels      agent-row.ts   the agent rows
+  register.tsx      the hooks, and the timers that keep the numbers fresh
+  rows.tsx          the five rows
+  panel.tsx         the Project, Totals and Agents panels
+  agent-row.ts      the agent rows under the prompt
   sources.ts        reading transcripts, git, gh and the price table through Claude Code
-  transcript.ts     what a session does, from its transcript      totals.ts   the totals of all sessions
+  transcript.ts     what a session does, from its transcript
+  totals.ts         the totals of all sessions
   format.ts         numbers, times and outside text
 types/            what the mod keeps in Claude Code's state
 tests/            the tests, run in Claude Code's test kit
 demo/             make-demo.ts draws the README picture, the social preview and the icon from made-up data
 ```
 
-Run the mod from a clone with `claude --plugin-dir .`: Claude Code reloads it as you save, and lays the API's types in
-`.claude-plugin/types/` for your editor. With [mise](https://mise.jdx.dev/):
+Run the mod from a clone with `claude --plugin-dir .`: Claude Code reloads it as you save, and lays the API's types
+in `.claude-plugin/types/` for your editor. With [mise](https://mise.jdx.dev/):
 
 ```bash
 mise run test        # claude plugin test .
@@ -200,6 +230,10 @@ mise run validate    # claude plugin validate .
 mise run typecheck   # tsc against the API's types
 mise run demo        # the pictures; needs Chrome and MesloLGS NF
 ```
+
+To change something: fork, make a branch, keep `mise run test`, `validate` and `typecheck` green, run `mise run demo`
+when what is drawn changes, and open a pull request that says what it changes on screen. Each release raises the
+`version` in `.claude-plugin/plugin.json` and gets a `vX.Y.Z` tag and an entry in the [changelog](CHANGELOG.md).
 
 ## License
 

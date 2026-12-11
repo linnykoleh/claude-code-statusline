@@ -12,7 +12,7 @@ import type { RunningTool, Todo, Turn, TurnNow } from './transcript'
 
 export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
 export type Part = Seg[]
-export type Row = { left: Part[]; right?: Part[]; sep?: Seg }
+export type Row = { left: Part[]; right?: Part[]; sep?: Seg; keepLast?: boolean } // keepLast: the parts before the last go first
 
 export type Activity = 'working' | 'needs you' | 'waiting' | ''
 export type Limit = { label: string; percent: number; resetsAt: number | null } // ms
@@ -79,9 +79,9 @@ function join(parts: Part[], sep: Seg): Part {
 }
 
 /** The parts, less as many from the end as do not fit: the terminal would cut a row in the middle of one. */
-export function fitParts(parts: Part[], width: number, sep: Seg = SEP): Part[] {
+export function fitParts(parts: Part[], width: number, sep: Seg = SEP, keepLast = false): Part[] {
   const kept = parts.filter(p => p.length)
-  while (kept.length > 1 && widthOfPart(join(kept, sep)) > width) kept.pop()
+  while (kept.length > 1 && widthOfPart(join(kept, sep)) > width) kept.splice(keepLast ? kept.length - 2 : kept.length - 1, 1)
 
   return kept
 }
@@ -268,12 +268,34 @@ export function nowRow(s: Snapshot): Row {
   if (denied.length) {
     after.push([paint('warning', '⊘ '), dim(denied.map(([kind, n]) => `${n} ${DENIALS[kind] ?? printable(kind)}`).join(' · '))])
   }
+  const burn = burnPart(s)
+
+  // the burn rate last, and kept while the parts before it go; the alarms start row 5
+  return { left: [...before, ...doing, ...after, burn], keepLast: burn.length > 0 }
+}
+
+/** How fast the 5-hour window spends, and where it ends up when the window resets. */
+function burnPart(s: Snapshot): Part {
+  const burn = s.totals?.burn
+  if (!burn || burn.ends <= s.now) return []
+
+  return [{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ~${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]
+}
+
+/** What else went wrong in the prompt: API errors, failing hooks, MCP servers that dropped. */
+function alarmsPart(s: Snapshot): Part {
+  const happened = s.happened
   const alarms: string[] = []
   if (happened?.api) alarms.push(`API ${printable(happened.api.status)}${happened.api.n > 1 ? ` ×${happened.api.n}` : ''}`)
   if (happened?.hooks.length) alarms.push(`hook ✗ ${happened.hooks.map(printable).join(', ')}`)
   if (happened?.mcp.length) alarms.push(`MCP ✗ ${happened.mcp.map(printable).join(', ')}`)
-  if (alarms.length) after.push([paint('warning', '⚠ '), dim(alarms.join(' · '))])
-  const done = Object.entries(s.counts)
+
+  return alarms.length ? [paint('warning', '⚠ '), dim(alarms.join(' · '))] : []
+}
+
+/** The four tools the session used most, with how many of their calls failed: the start of row 5. */
+function doneTools(s: Snapshot): Part[] {
+  return Object.entries(s.counts)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 4)
     .map(([name, n]) => {
@@ -283,8 +305,6 @@ export function nowRow(s: Snapshot): Row {
 
       return part
     })
-
-  return { left: [...before, ...doing, ...after, ...done] }
 }
 
 // --- row 4: the work ---
@@ -320,14 +340,12 @@ export function workRow(s: Snapshot): Row {
   return { left: [work, cachePill(s), agentsPill(s), skillsPill(s), todoPart(s.todos)] }
 }
 
-// --- row 5: the burn rate of the 5-hour window ---
+// --- row 5: what else went wrong in the prompt, and the tools the session used most ---
 
-/** How fast the 5-hour window spends and where it ends up; today, the week and the project are panels above the prompt. */
+/** The alarms first, so a narrow row keeps them, then the tools used most. Today, the week and the project are panels
+ * above the prompt; the burn rate ends row 3. */
 export function totalsRow(s: Snapshot): Row {
-  const burn = s.totals?.burn
-  if (!burn || burn.ends <= s.now) return { left: [] }
-
-  return { left: [[{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ~${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]] }
+  return { left: [alarmsPart(s), ...doneTools(s)] }
 }
 
 // --- all rows ---
@@ -340,11 +358,11 @@ export function buildRows(s: Snapshot, columns: number, maxRows: number): Row[] 
     const right = row.right?.filter(p => p.length) ?? []
     const rightWidth = right.length ? widthOfPart(join(right, { text: '  ' })) + GAP : 0
     const sep = row.sep ?? SEP
-    let left = fitParts(row.left, columns - rightWidth, sep)
+    let left = fitParts(row.left, columns - rightWidth, sep, row.keepLast)
     let keptRight = right
     if (left.length && widthOfPart(join(left, sep)) > columns - rightWidth) {
       keptRight = [] // the right side goes before the first part of the left does
-      left = fitParts(row.left, columns, sep)
+      left = fitParts(row.left, columns, sep, row.keepLast)
     }
     if (left.length || keptRight.length) fitted.push({ left, right: keptRight, sep })
   }

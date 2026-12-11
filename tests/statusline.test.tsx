@@ -44,9 +44,9 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   expect(rows[1]).toBe([
     pillOf(`${CLOUD}${GAP}█████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h'),
   ].join(' '))
-  expect(rows[2]).toStartWith('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ✓ Read ×6 │ ✓ Bash ×5 (1✗)')
+  expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
   expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ ▸ Add the retry limit (1/2)`)
-  expect(rows[4]).toBe('Burn $11/h → ~$56 by 18:00') // today, the week and the project are panels above the prompt
+  expect(rows[4]).toBe('✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2') // the tools used most
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
@@ -80,7 +80,8 @@ test('waiting: idle time on row 3, the prompt cache pill on row 4: how long it s
     ...SNAP, activity: 'waiting', running: [], turn: { n: 12, start: NOW - 120_000, busy: false, end: NOW - 60_000, took: 52_000 },
     cache: { warm: false, recache: 180_000 }, happened: null,
   }
-  expect(lines(waiting, 200)[2]).toStartWith('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ ✓ Read ×6')
+  expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ Burn $11/h → ~$56 by 18:00')
+  expect(lines({ ...waiting, totals: null }, 200)[4]).toBe('✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2') // no burn rate: the tools alone
   expect(lines(waiting, 200)[3]).toStartWith(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${CACHE}${GAP}cold · +180k tok`)} │ `)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
   expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}59m`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ `)
@@ -94,6 +95,16 @@ test('the effort: the session level, and the level of a turn in yellow only wher
   expect(head('xhigh', 'max')).toStartWith('Opus 5.5 max·turn │')
   expect(head('', 'xhigh')).toStartWith('Opus 5.5 xhigh │') // the session's level not known yet: no ·turn
   expect(head('', '')).toStartWith('Opus 5.5 │')
+})
+
+test('the burn rate ends row 3 and stays when it is narrow; the alarms start row 5, before the tools', () => {
+  const alarmed: Snapshot = { ...SNAP, happened: { ...SNAP.happened!, hooks: ['Stop'], api: { n: 2, status: '529' } } }
+  const wide = lines(alarmed, 160)
+  expect(wide[4]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2')
+  expect(lines(alarmed, 40)[4]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6') // the tools go first
+  expect(wide[2]).not.toContain('⚠') // row 3 keeps what failed and what was refused, not the alarms
+  expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ Burn $11/h → ~$56 by 18:00') // the tools went
+  expect(lines(SNAP, 30)[2]).toBe('Burn $11/h → ~$56 by 18:00')
 })
 
 test('model ids read as names', () => {
