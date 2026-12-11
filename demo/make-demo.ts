@@ -124,7 +124,7 @@ function terminal(): string {
   const bodyColumns = COLUMNS - 5
   const width = columnWidth(bodyColumns)
   const band = [
-    `<div class="line"><span></span><span>Project ▾  <span class="inv">Totals ▴</span> <span class="dim">[-]</span></span></div>`,
+    `<div class="line"><span></span><span>Project ▾  <span class="inv">Totals ▴</span>  Agents ▾ <span class="dim">[-]</span></span></div>`,
     panel(totalsColumns(SNAP.totals, { cost: SNAP.cost, tokens: [12_000, 210_000, 300_000, 1_400_000] }), width),
   ]
   const rule = `<div class="rule">${'─'.repeat(COLUMNS)}</div>`

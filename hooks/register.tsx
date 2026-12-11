@@ -9,8 +9,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { registerAgentRows } from './agent-row'
-import { dayOf, fmtDuration, fmtTokens, fmtUsd, parseTs } from './format'
-import { columnWidth, drawPanel, projectColumns, totalsColumns } from './panel'
+import { dayOf, firstLine, fmtDuration, fmtTokens, fmtUsd, parseTs } from './format'
+import { agentRows, columnWidth, drawPanel, projectColumns, totalsColumns } from './panel'
+import type { AgentEntry } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
 import type { AgentsSummary, Activity, Limit, Pr, Snapshot } from './rows'
 import {
@@ -57,7 +58,7 @@ let totalsResets: number | null = null // the end of the 5-hour window the total
 let projectCommits: number | null = null
 let knownLimits: Limit[] = []
 let promptCost = { start: null as number | null, base: null as number | null, cost: null as number | null }
-const agentsSeen = new Map<string, { type: string; cost: number | null; done: boolean }>()
+const agentsSeen = new Map<string, AgentEntry>() // every agent of the session, those Claude Code has dropped too
 const stamps: Record<'frame' | 'git' | 'slow' | 'totals', Stamp> = {
   frame: { at: 0, busy: false },
   git: { at: 0, busy: false },
@@ -99,20 +100,33 @@ export const register: Register = (on, options) => {
     return rows.length ? drawRows({ Box, Text, Link }, rows) : next(e)
   })
 
-  // the band above the prompt: the Project and Totals buttons, and the panel the pressed one opens
+  // the band above the prompt: the Project, Totals and Agents buttons, and the panel the pressed one opens
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Text, Link } = $.ui.resolve(e)
     const open = await read($, openPanel)
     const toggle = (panel: OpenPanel) => update($, openPanel, now => (now === panel ? null : panel))
     const buttons = (
       <Box flexDirection="row" justifyContent="flex-end" columnGap={2}>
         <Button key="project" plain label={open === 'project' ? 'Project ▴' : 'Project ▾'} onPress={() => toggle('project')} />
         <Button key="totals" plain label={open === 'totals' ? 'Totals ▴' : 'Totals ▾'} onPress={() => toggle('totals')} />
+        <Button key="agents" plain label={open === 'agents' ? 'Agents ▴' : 'Agents ▾'} onPress={() => toggle('agents')} />
       </Box>
     )
     if (!open) return buttons
     await ensureSession($)
+    if (open === 'agents') {
+      await readAgents($)
+      const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
+      const rows = agentRows([...agentsSeen.values()], await $.clock.now(), frame, e.props.bodyColumns, max)
+
+      return (
+        <Box flexDirection="column">
+          {buttons}
+          {drawRows({ Box, Text, Link }, rows)}
+        </Box>
+      )
+    }
     const width = columnWidth(e.props.bodyColumns)
     const columns =
       open === 'project'
@@ -217,10 +231,23 @@ async function readTotals($: $): Promise<void> {
 }
 
 async function readAgents($: $): Promise<void> {
+  const now = await $.clock.now()
   for (const a of await $.agent.list().catch(() => [])) {
     if (a.kind !== 'local_agent') continue
-    const done = !['pending', 'running', 'waiting'].includes(a.status)
-    agentsSeen.set(a.id, { type: a.type || 'agent', cost: a.cost?.usd ?? null, done })
+    const running = ['pending', 'running', 'waiting'].includes(a.status)
+    const had = agentsSeen.get(a.id)
+    agentsSeen.set(a.id, {
+      id: a.id,
+      type: a.type || 'agent',
+      label: firstLine(a.label || a.description),
+      running,
+      startTime: a.startTime,
+      endedAt: running ? null : (had?.endedAt ?? now),
+      tokens: a.tokenCount,
+      window: a.contextWindowSize ?? 0,
+      cost: a.cost?.usd ?? null,
+      samples: a.tokenSamples ?? [],
+    })
   }
 }
 
@@ -337,7 +364,7 @@ function turnCost(start: number | null, total: number | null): number | null {
 
 function agentsSummary(): AgentsSummary | null {
   if (!agentsSeen.size) return null
-  const running = [...agentsSeen.values()].filter(a => !a.done)
+  const running = [...agentsSeen.values()].filter(a => a.running)
   const types = new Map<string, number>()
   for (const a of running) types.set(a.type, (types.get(a.type) ?? 0) + 1)
   const costs = [...agentsSeen.values()].map(a => a.cost)

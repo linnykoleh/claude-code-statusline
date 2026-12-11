@@ -3,7 +3,7 @@
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
 and why.** Context and the 5-hour and weekly usage limits, the prompt at work and its tools, lines changed, commits
 and the pull request, the prompt cache, agents and skills, the burn rate; panels with this project's totals and those
-of today, this week, 30 days and 6 months; and what each running agent costs.
+of today, this week, 30 days and 6 months; and the session's agents with what each costs.
 
 [![Version](https://img.shields.io/github/v/tag/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -93,20 +93,21 @@ used most, with how many of their calls failed.
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
 Your commits today in this repository and the branch's pull request with its review state. Then the pills: how long
 the prompt cache stays warm (amber in its last minute; once cold, how many tokens the next prompt writes again), the
-agents of the session and what they cost (purple while one runs), the skills it loaded. Last, the todo at work and how
+agents of the session and what they cost (purple while one runs; the Agents panel lists them), the skills it loaded. Last, the todo at work and how
 many are done.
 
 **5. The burn rate**: what the current 5-hour window costs an hour, and where it ends up when the window resets.
 
-### Project and Totals
+### Project, Totals and Agents
 
-Two buttons above the prompt open a panel each, one at a time; click the open one again to close it. Without a mouse:
-`ctrl+x tab` to the band, then Enter.
+Three buttons above the prompt open a panel each, one at a time; click the open one again to close it. Without a
+mouse: `ctrl+x tab` to the band, then Enter.
 
-| Panel | Columns |
+| Panel | Shows |
 |---|---|
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
+| **Agents** | every agent of the session, those that ended too: how many, how many run and what they cost, then a line each, the running first: its type and what it does, how its tokens grew, its context, cost, time and tokens |
 
 `/totals` prints the same in the transcript.
 
@@ -181,7 +182,7 @@ rm -rf ~/.cache/claude-code-statusline-mod
 .claude-plugin/   plugin.json (the mod and its option), marketplace.json, icon.png
 hooks/            the hooks module
   register.tsx      the hooks and the timers that keep the numbers fresh
-  rows.tsx          the five rows      panel.tsx   the Project and Totals panels      agent-row.ts   the agent rows
+  rows.tsx          the five rows      panel.tsx   the Project, Totals and Agents panels      agent-row.ts   the agent rows
   sources.ts        reading transcripts, git, gh and the price table through Claude Code
   transcript.ts     what a session does, from its transcript      totals.ts   the totals of all sessions
   format.ts         numbers, times and outside text

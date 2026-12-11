@@ -4,7 +4,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import { buildRows, plainRow } from '../hooks/rows'
 import type { Snapshot } from '../hooks/rows'
 import { prettyModel } from '../hooks/register'
-import { projectColumns, totalsColumns } from '../hooks/panel'
+import { agentRows, projectColumns, totalsColumns } from '../hooks/panel'
+import type { AgentEntry } from '../hooks/panel'
 
 const NOW = Date.parse('2026-12-10T12:00:00')
 // a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
@@ -157,7 +158,7 @@ test('where the organization draws the status line, the mod leaves it alone', as
   await ui.unmount()
 })
 
-test('the Project and Totals buttons above the prompt open their panels, one at a time, as tabs', async ($, on) => {
+test('the Project, Totals and Agents buttons above the prompt open their panels, one at a time, as tabs', async ($, on) => {
   mock.clock(on, { now: NOW })
   engine(on)
   const props: RenderPropsOf['AbovePrompt'] = {
@@ -177,10 +178,33 @@ test('the Project and Totals buttons above the prompt open their panels, one at 
   expect(project).toContain('payments-api')
   expect(project).toContain('still counting')
   expect(project).not.toContain('$0.50')
-  await ui.press({ key: 'project' })
+  await ui.press({ key: 'agents' }) // the third tab
+  await ui.redraw(props)
+  expect(flat(await ui.drawn())).toContain('No agents in this session yet.')
+  await ui.press({ key: 'agents' })
   await ui.redraw(props)
   expect(flat(await ui.drawn())).toBe('')
   await ui.unmount()
+})
+
+test('the Agents panel: a line of totals, then an agent a line, those that run first, the newest next', () => {
+  const agent = (id: string, more: Partial<AgentEntry>): AgentEntry => ({
+    id, type: 'Explore', label: 'Reading refund.py', running: false, startTime: NOW - 60_000, endedAt: NOW - 10_000,
+    tokens: 50_000, window: 200_000, cost: 0.2, samples: [], ...more,
+  })
+  const list = [
+    agent('a', { label: 'An old one', startTime: NOW - 600_000, endedAt: NOW - 500_000 }),
+    agent('b', { type: 'Plan', label: 'Weighing a cap', running: true, endedAt: null, tokens: 120_000, cost: 0.66 }),
+    agent('c', { label: 'Grepping the handlers' }),
+  ]
+  const lines = agentRows(list, NOW, 0, 100, 10).map(r => plainRow(r, 100))
+  expect(lines[0]).toBe('agents 3 · 1 running · $1.06')
+  expect(lines[1]).toMatch(/^◐ Plan     Weighing a cap +ctx 60% · \$0\.66 · 1m 0s · ↓ 120k$/)
+  expect(lines[2]).toMatch(/^  Explore  Grepping the handlers +ctx 25% · \$0\.20 · 50s · ↓ 50k$/) // ended: its time stands
+  expect(lines[3]).toMatch(/^  Explore  An old one +ctx 25% · \$0\.20 · 1m 40s · ↓ 50k$/)
+  expect(lines.every(l => [...l].length <= 100)).toBe(true)
+  expect(agentRows(list, NOW, 0, 100, 2).map(r => plainRow(r, 100)).at(-1)).toBe('+1 more')
+  expect(agentRows([], NOW, 0, 100, 10).map(r => plainRow(r, 100))).toEqual(['No agents in this session yet.'])
 })
 
 test('the project panel: cost, sessions, time with Claude and commits, each with its detail', () => {
