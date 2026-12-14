@@ -82,6 +82,31 @@ test('the transcript gives the prompt, its tools, todos, files, title and speed'
   expect(s.title).toBe('My name')
 })
 
+test('what went wrong is kept over the whole session: API errors by status, failing hooks by event, MCP servers that dropped', () => {
+  const s = newState()
+  const feed = (...recs: Record<string, unknown>[]) => recs.forEach(r => applyLine(s, line(r), SID))
+  const prompt = (ts: string) => ({ type: 'user', timestamp: ts, origin: { kind: 'human' }, message: { content: 'Go on' } })
+  const apiError = (id: string) => ({ type: 'assistant', requestId: id, isApiErrorMessage: true, apiErrorStatus: 529, message: { id, content: [] } })
+  const hook = (event: string) => ({ type: 'attachment', attachment: { type: 'hook_non_blocking_error', hookEvent: event } })
+  feed(
+    prompt('2026-12-10T10:00:00Z'), apiError('m1'), apiError('m2'), hook('Stop'),
+    { type: 'attachment', attachment: { type: 'deferred_tools_delta', addedNames: ['mcp__jira__search'] } },
+    { type: 'attachment', attachment: { type: 'deferred_tools_delta', failedMcpServers: [{ name: 'jira' }] } },
+    prompt('2026-12-10T10:05:00Z'), apiError('m3'), hook('Stop'), hook('PreToolUse'),
+  )
+  expect(s.alarms).toEqual({ api: { '529': 3 }, hooks: { Stop: 2, PreToolUse: 1 }, mcp: ['jira'] }) // a new prompt keeps them
+})
+
+test('a Stop hook fails once for its error, not for the summary Claude Code writes at the end of every prompt', () => {
+  const s = newState()
+  const feed = (...recs: Record<string, unknown>[]) => recs.forEach(r => applyLine(s, line(r), SID))
+  const summary = (hookErrors: string[]) => ({ type: 'system', subtype: 'stop_hook_summary', hookCount: 1, hookErrors })
+  feed(summary([]), summary([]))
+  expect(s.alarms.hooks).toEqual({}) // a hook that ran fine
+  feed(summary(['Failed to run: no such file']), { type: 'attachment', attachment: { type: 'hook_non_blocking_error', hookEvent: 'Stop' } })
+  expect(s.alarms.hooks).toEqual({ Stop: 1 }) // the failure writes both records
+})
+
 test('records of another session and broken lines are skipped', () => {
   const s = newState()
   applyLine(s, JSON.stringify({ sessionId: 'other', type: 'custom-title', customTitle: 'x' }), SID)

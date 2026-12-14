@@ -21,7 +21,7 @@ const SNAP: Snapshot = {
   activity: 'working', turn: { n: 12, start: NOW - 73_000, busy: true, end: null, took: null }, promptCost: 0.42, speed: 42,
   cache: null,
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
-  happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
+  happened: { failed: { name: 'Bash', target: '' }, denied: {}, skill: '', effort: '' },
   agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
   added: 97, removed: 37, files: 2, commitsToday: 3, pr: { number: 128, url: 'https://github.com/o/r/pull/128', state: 'approved', kind: 'pr' },
   totals: {
@@ -112,14 +112,8 @@ test('the effort: the session level, and the level of a turn in yellow only wher
   expect(head('', '')).toStartWith('Opus 5.5 │')
 })
 
-test('the alarms join row 3 before Burn and stay, with it, when it is narrow', () => {
-  const alarmed: Snapshot = { ...SNAP, happened: { ...SNAP.happened!, hooks: ['Stop'], api: { n: 2, status: '529' } } }
-  expect(lines(alarmed, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ⚠ API 529 ×2 · hook ✗ Stop │ Burn $11/h → ~$56 by 18:00')
-  expect(lines(alarmed, 80)[2]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ Burn $11/h → ~$56 by 18:00')
-  expect(lines({ ...alarmed, totals: null }, 40)[2]).toBe('⚠ API 529 ×2 · hook ✗ Stop') // no Burn: the alarm last
-  expect(lines(alarmed, 40)[2]).toBe('Burn $11/h → ~$56 by 18:00') // both do not fit: the alarm goes, Burn stays whole
-  const many: Snapshot = { ...SNAP, happened: { ...SNAP.happened!, hooks: ['Stop', 'PreToolUse', 'PostToolUse'], mcp: ['jira', 'gitlab', 'idp-backstage'] } }
-  expect(lines(many, 100)[2]).toBe('⚠ hook ✗ Stop, PreToolUse, PostToolUse · MCP ✗ ji… │ Burn $11/h → ~$56 by 18:00') // cut to 48
+test('row 3: the prompt, its tools and the burn rate, which stays whole when it is narrow', () => {
+  expect(lines(SNAP, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
   expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ Burn $11/h → ~$56 by 18:00') // the tools went
   expect(lines(SNAP, 30)[2]).toBe('Burn $11/h → ~$56 by 18:00')
 })
@@ -218,7 +212,9 @@ test('the Project, Totals, Agents and Session buttons above the prompt open thei
   await ui.unmount()
 })
 
-const used = (more: Partial<Parameters<typeof sessionRows>[0]>) => ({ todos: [], counts: {}, errors: {}, skills: [], ...more })
+const used = (more: Partial<Parameters<typeof sessionRows>[0]>) => ({
+  todos: [], counts: {}, errors: {}, skills: [], alarms: { api: {}, hooks: {}, mcp: [] }, ...more,
+})
 const todo = (content: string, status: string) => ({ content, status, active: '' })
 
 test('the Session panel: every tool by count with its failures, then the skills by full name, wrapped', () => {
@@ -232,6 +228,27 @@ test('the Session panel: every tool by count with its failures, then the skills 
   expect(plain(sessionRows(used({ counts: { Bash: 1 }, skills: ['plugin:a-skill-whose-name-is-much-longer-than-thirty'] }), 30, 10)))
     .toEqual(['tools   Bash ×1', `skills  ${L}plugin:a-skill-whose-name-is-much-longer-than-thirty${R}`])
   expect(plain(sessionRows(used({ counts: { 'evil\x1b[31m': 1 }, skills: ['bad\x1b]0;x\x07'] }), 100, 10))).toEqual(['tools   evil ×1', `skills  ${L}bad${R}`]) // no escape reaches the terminal
+})
+
+test('the Session panel leaves the Skill tool out of the tools when the skills line names them, unless a call failed', () => {
+  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
+  const counts = { Bash: 7, Skill: 3, Write: 2, Read: 1 }
+  expect(plain(sessionRows(used({ counts, skills: ['a', 'b', 'c'] }), 100, 10)))
+    .toEqual(['tools   Bash ×7 · Write ×2 · Read ×1', `skills  ${L}a${R} ${L}b${R} ${L}c${R}`])
+  expect(plain(sessionRows(used({ counts, errors: { Skill: 1 }, skills: ['a', 'b'] }), 100, 10)))
+    .toEqual(['tools   Bash ×7 · Skill ×3 (1✗) · Write ×2 · Read ×1', `skills  ${L}a${R} ${L}b${R}`]) // the failure would be lost
+  expect(plain(sessionRows(used({ counts }), 100, 10))).toEqual(['tools   Bash ×7 · Skill ×3 · Write ×2 · Read ×1']) // no names to show
+})
+
+test('the Session panel lists what went wrong in the session after the todo list: API errors, failing hooks, MCP servers that dropped', () => {
+  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
+  const alarms = { api: { '529': 2 }, hooks: { Stop: 3, PreToolUse: 1 }, mcp: ['jira'] }
+  const rows = sessionRows(used({ todos: [todo('Add the retry limit', 'in_progress')], alarms, counts: { Bash: 1 } }), 100, 10)
+  expect(plain(rows)).toEqual([
+    'todo    ▸ Add the retry limit', 'alarms  API 529 ×2 · hook ✗ Stop ×3 · hook ✗ PreToolUse · MCP ✗ jira', 'tools   Bash ×1',
+  ])
+  expect(rows[1]!.left[0]!.filter(seg => seg.text === '✗').map(seg => seg.color)).toEqual(['error', 'error', 'error'])
+  expect(plain(sessionRows(used({ alarms: { api: {}, hooks: { 'evil\x1b[31m': 1 }, mcp: [] } }), 100, 10))).toEqual(['alarms  hook ✗ evil'])
 })
 
 test('the Session panel draws each skill as a pill in the tint of the skills pill on row 4, dark or light', () => {

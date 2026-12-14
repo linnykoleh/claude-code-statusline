@@ -10,7 +10,7 @@ import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, wid
 import { pill, tintOf } from './rows'
 import type { Row, Seg } from './rows'
 import type { ProjectTotals, Totals } from './totals'
-import type { Todo } from './transcript'
+import type { Alarms, Todo } from './transcript'
 
 export type Column = { label: string; value: string; detail: string }
 
@@ -132,9 +132,11 @@ function agentRow(a: AgentEntry, now: number, frame: number, width: number, type
 
 const LABEL = 8 // the Session panel's column of labels
 
-/** What the Session panel lists: the session's todo list, the tools it called and how many failed, its skills. */
+/** What the Session panel lists: the session's todo list, what went wrong, the tools it called and how many failed, its
+ * skills. */
 export type SessionUse = {
   todos: readonly Todo[]
+  alarms: Alarms
   counts: Record<string, number>
   errors: Record<string, number>
   skills: readonly string[]
@@ -143,13 +145,16 @@ export type SessionUse = {
 const TODO_MARKS: Record<string, Seg> = { completed: { text: '✓ ', color: 'success' }, in_progress: { text: '▸ ', color: 'warning' } }
 
 /**
- * The Session panel: what Claude means to do, its todo list, a line each; every tool it used, from the most used, with
+ * The Session panel: what Claude means to do, its todo list, a line each; what went wrong in the session: API errors,
+ * failing hooks, MCP servers that dropped; every tool it used, from the most used, with
  * how many of its calls failed; the skills it loaded by their full names, each a pill in the tint of the skills pill
- * under the prompt. The tools and skills are wrapped under their label; at most `max` lines, the last saying how many
- * more there are.
+ * under the prompt. The Skill tool is not counted among the tools while the skills line names what it loaded, unless
+ * one of its calls failed. The tools and skills are wrapped under their label; at most `max` lines, the last saying
+ * how many more there are.
  */
-export function sessionRows({ todos, counts, errors, skills }: SessionUse, width: number, max: number, light = false): Row[] {
+export function sessionRows({ todos, alarms, counts, errors, skills }: SessionUse, width: number, max: number, light = false): Row[] {
   const tools = Object.entries(counts)
+    .filter(([name]) => !(name === 'Skill' && skills.length && !errors[name])) // the skills line names them
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([name, n]) => {
       const item: Seg[] = [{ text: toolName(name), color: 'suggestion' }, dim(` ×${n}`)]
@@ -159,6 +164,7 @@ export function sessionRows({ todos, counts, errors, skills }: SessionUse, width
     })
   const rows = [
     ...todoRows(todos, width),
+    ...section('alarms', alarmItems(alarms), width),
     ...section('tools', tools, width),
     ...section('skills', skills.map(skill => pill(tintOf('pink', light), [{ text: printable(skill) }])), width, { text: ' ' }),
   ]
@@ -167,6 +173,18 @@ export function sessionRows({ todos, counts, errors, skills }: SessionUse, width
   const kept = Math.max(1, max - 1)
 
   return [...rows.slice(0, kept), { left: [[dim(`+${rows.length - kept} more`)]], sep: { text: '' } }]
+}
+
+/** What went wrong, an item each: `API 529 ×2`, `hook ✗ Stop ×3`, `MCP ✗ jira`. */
+function alarmItems({ api, hooks, mcp }: Alarms): Seg[][] {
+  const times = (n: number) => (n > 1 ? [dim(` ×${n}`)] : [])
+  const failed: Seg = { text: '✗', color: 'error' }
+
+  return [
+    ...Object.entries(api).map(([status, n]) => [dim('API '), { text: printable(status), color: 'warning' as const }, ...times(n)]),
+    ...Object.entries(hooks).map(([event, n]) => [dim('hook '), failed, { text: ` ${printable(event)}` }, ...times(n)]),
+    ...mcp.map(name => [dim('MCP '), failed, { text: ` ${printable(name)}` }]),
+  ]
 }
 
 /** The todo list, a line each: `✓` done, `▸` at work, `·` waiting. */

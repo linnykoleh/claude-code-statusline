@@ -11,12 +11,11 @@ export type Turn = { n: number; start: number; busy: boolean; end: number | null
 export type TurnNow = {
   failed: { name: string; target: string } | null
   denied: Record<string, number>
-  api: { n: number; status: string } | null
-  hooks: string[]
-  mcp: string[]
   skill: string
   effort: string
 }
+/** What went wrong over the whole session: API errors by status, failing hooks by event, MCP servers that dropped. */
+export type Alarms = { api: Record<string, number>; hooks: Record<string, number>; mcp: string[] }
 export type SessionState = {
   offset: number
   running: Record<string, RunningTool>
@@ -35,6 +34,7 @@ export type SessionState = {
   files: Record<string, Lines>
   mcpOk: string[]
   skills: string[] // the skills the session loaded, each once
+  alarms: Alarms
   now: TurnNow
 }
 
@@ -50,13 +50,14 @@ const NOT_PROMPTS = ['<command-', '<local-command-', '<task-notification', '<sys
 type Rec = Record<string, any>
 
 export function newTurnNow(): TurnNow {
-  return { failed: null, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' }
+  return { failed: null, denied: {}, skill: '', effort: '' }
 }
 
 export function newState(): SessionState {
   return {
     offset: 0, running: {}, counts: {}, errors: {}, todos: [], taskIds: {}, creating: {}, title: '', aiTitle: '',
-    tokens: [0, 0, 0, 0], seen: [], prevTs: null, last: null, turn: null, files: {}, mcpOk: [], skills: [], now: newTurnNow(),
+    tokens: [0, 0, 0, 0], seen: [], prevTs: null, last: null, turn: null, files: {}, mcpOk: [], skills: [],
+    alarms: { api: {}, hooks: {}, mcp: [] }, now: newTurnNow(),
   }
 }
 
@@ -151,7 +152,8 @@ function assistant(state: SessionState, rec: Rec): void {
   }
   const now = state.now
   if (rec.isApiErrorMessage) {
-    now.api = { n: (now.api?.n ?? 0) + 1, status: String(rec.apiErrorStatus ?? rec.error ?? 'error') }
+    const status = String(rec.apiErrorStatus ?? rec.error ?? 'error')
+    state.alarms.api[status] = (state.alarms.api[status] ?? 0) + 1
   }
   if (typeof rec.perTurnEffort === 'string' && rec.perTurnEffort) now.effort = rec.perTurnEffort
   if (typeof rec.attributionSkill === 'string' && rec.attributionSkill) now.skill = rec.attributionSkill
@@ -366,9 +368,9 @@ function endTurn(state: SessionState, ts: number | null, tookMs?: number): void 
 function system(state: SessionState, rec: Rec): void {
   if (rec.subtype === 'turn_duration' && typeof rec.durationMs === 'number') {
     endTurn(state, parseTs(rec.timestamp), rec.durationMs)
-  } else if (rec.subtype === 'stop_hook_summary' && rec.hookErrors) {
-    hookFailed(state, 'Stop')
   }
+  // a Stop hook's failure is counted from its `hook_*_error` attachment: the `stop_hook_summary` written at the end of
+  // every prompt lists the same errors again, and an empty list when the hooks ran fine
 }
 
 function attachment(state: SessionState, a: Rec): void {
@@ -388,14 +390,14 @@ function attachment(state: SessionState, a: Rec): void {
       const at = state.mcpOk.indexOf(server)
       if (at >= 0) {
         state.mcpOk.splice(at, 1)
-        if (!state.now.mcp.includes(name)) state.now.mcp.push(name)
+        if (!state.alarms.mcp.includes(name)) state.alarms.mcp.push(name)
       }
     }
   }
 }
 
 function hookFailed(state: SessionState, event: string): void {
-  if (!state.now.hooks.includes(event)) state.now.hooks.push(event)
+  state.alarms.hooks[event] = (state.alarms.hooks[event] ?? 0) + 1
 }
 
 function resultText(block: Rec): string {

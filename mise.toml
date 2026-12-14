@@ -15,5 +15,5 @@ description = "Type-check the mod; `claude --plugin-dir .` lays the API's types 
 run = "npx -y -p typescript@5 tsc -p ."
 
 [tasks.demo]
-description = "Draw demo/statusline.png, demo/social-preview.png and the plugin's icon; needs Chrome and MesloLGS NF"
+description = "Draw demo/statusline.gif, demo/social-preview.png and the plugin's icon; needs Chrome, ffmpeg and MesloLGS NF"
 run = "npx -y tsx demo/make-demo.ts"

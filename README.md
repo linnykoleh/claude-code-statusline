@@ -11,7 +11,7 @@ tools and skills.
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills; and the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal, animated: a prompt is sent and three agents start under it one by one, their token graphs, context, cost and time growing, one of them ending; above the prompt the Project, Totals, Agents and Session panels open in turn; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills](demo/statusline.gif)
 
 *Made-up data.*
 
@@ -89,7 +89,7 @@ Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retri
 ```
 
 A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first, keeping what
-matters most (the time and cost of row 1, the alarms and the burn rate of row 3); a short window drops rows
+matters most (the time and cost of row 1, the burn rate of row 3); a short window drops rows
 from the bottom.
 
 ### The four rows
@@ -108,9 +108,9 @@ shows as a light quarter, not a whole cell.
 permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
 long it has taken, what it has cost so far and how fast the last answer was written; while waiting, how long ago it
 ended. Then the skill at work, the (at most two) tools running now with the file or pattern they work on, the last
-call that failed (`✗`) and the calls that were refused (`⊘`). Then, in yellow, what else went wrong in the prompt
-(`⚠ hook ✗ Stop`: API errors, failing hooks, MCP servers that dropped). Last, the burn rate: what the current 5-hour
-window costs an hour, and where it ends up when the window resets.
+call that failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window
+costs an hour, and where it ends up when the window resets. What else went wrong (API errors, failing hooks, MCP
+servers that dropped) is in the Session panel.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
@@ -132,7 +132,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 | **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
-| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`); then the skills it loaded, by their full names (`superpowers:brainstorming`), each a pink pill like the book pill under the prompt that counts them |
+| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it loaded, by their full names (`superpowers:brainstorming`), each a pink pill like the book pill under the prompt that counts them |
 
 ### Agent rows
 
@@ -220,7 +220,7 @@ hooks/            the hooks module
   format.ts         numbers, times and outside text
 types/            what the mod keeps in Claude Code's state
 tests/            the tests, run in Claude Code's test kit
-demo/             make-demo.ts draws the README picture, the social preview and the icon from made-up data
+demo/             make-demo.ts draws the README's GIF, the social preview and the icon from made-up data
 ```
 
 Run the mod from a clone with `claude --plugin-dir .`: Claude Code reloads it as you save, and lays the API's types
@@ -230,7 +230,7 @@ in `.claude-plugin/types/` for your editor. With [mise](https://mise.jdx.dev/):
 mise run test        # claude plugin test .
 mise run validate    # claude plugin validate .
 mise run typecheck   # tsc against the API's types
-mise run demo        # the pictures; needs Chrome and MesloLGS NF
+mise run demo        # the GIF and pictures; needs Chrome, ffmpeg and MesloLGS NF
 ```
 
 To change something: fork, make a branch, keep `mise run test`, `validate` and `typecheck` green, run `mise run demo`

@@ -281,11 +281,10 @@ export function nowRow(s: Snapshot): Row {
   if (denied.length) {
     after.push([paint('warning', '⊘ '), dim(denied.map(([kind, n]) => `${n} ${DENIALS[kind] ?? printable(kind)}`).join(' · '))])
   }
-  // the alarms, then the burn rate, last, and kept while the parts before them go
-  const alarms = alarmsPart(s)
+  // the burn rate, last, and kept while the parts before it go; what else went wrong is in the Session panel
   const burn = burnPart(s)
 
-  return { left: [...before, ...doing, ...after, alarms, burn], keepLast: Number(alarms.length > 0) + Number(burn.length > 0) }
+  return { left: [...before, ...doing, ...after, burn], keepLast: Number(burn.length > 0) }
 }
 
 /** How fast the 5-hour window spends, and where it ends up when the window resets. */
@@ -294,19 +293,6 @@ function burnPart(s: Snapshot): Part {
   if (!burn || burn.ends <= s.now) return []
 
   return [{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ~${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]
-}
-
-const ALARMS_LEN = 48 // the columns the alarms take on row 3, beside the burn rate
-
-/** What else went wrong in the prompt: API errors, failing hooks, MCP servers that dropped. */
-function alarmsPart(s: Snapshot): Part {
-  const happened = s.happened
-  const alarms: string[] = []
-  if (happened?.api) alarms.push(`API ${printable(happened.api.status)}${happened.api.n > 1 ? ` ×${happened.api.n}` : ''}`)
-  if (happened?.hooks.length) alarms.push(`hook ✗ ${happened.hooks.map(printable).join(', ')}`)
-  if (happened?.mcp.length) alarms.push(`MCP ✗ ${happened.mcp.map(printable).join(', ')}`)
-
-  return alarms.length ? [paint('warning', '⚠ '), dim(clip(alarms.join(' · '), ALARMS_LEN))] : []
 }
 
 // --- row 4: the work ---

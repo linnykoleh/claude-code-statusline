@@ -2,6 +2,17 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.6.0 — 2026-12-14
+
+- **What went wrong moved into the Session panel**, on an `alarms` line after the todo list, and counts over the
+  whole session instead of the prompt: `API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`. Row 3 no longer shows it.
+- **A Stop hook no longer reads as failed after every prompt.** The summary Claude Code writes at the end of each
+  prompt was taken for a failure even when its list of errors was empty; a failure now counts once, from its error.
+- **The Session panel no longer counts the Skill tool** among the tools while the skills line names what it loaded;
+  it stays when one of its calls failed.
+- **The README shows a GIF**: a prompt sent, three agents at work under it, one ending, and the Project, Totals,
+  Agents and Session panels opening in turn. `mise run demo` draws it; it needs ffmpeg as well as Chrome.
+
 ## 2.5.1 — 2026-12-14
 
 - **The skills in the Session panel are pink pills**, in the tint of the book pill on row 4 that counts them, so the
