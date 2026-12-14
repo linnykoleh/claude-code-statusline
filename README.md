@@ -10,7 +10,7 @@ panels with this project's totals, those of today, this week, 30 days and 6 mont
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills, and the current todo; the tools used most; and the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache and agents, and the current todo; the tools used most and a pill naming the skills loaded; and the running agents with their token graph, context, cost and time](demo/statusline.png)
 
 *Made-up data.*
 
@@ -118,11 +118,12 @@ left`, how long the prompt cache stays warm. A prompt sent before then reads the
 costs a tenth of the input price; after it, the next prompt writes the whole conversation to the cache again, which
 costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache cold ·
 +180k tok`, how many tokens the next prompt writes again. Then the agents of the session and what they cost (purple
-while one runs); the skills it loaded. Last, the todo at work and how many are done.
+while one runs). Last, the todo at work and how many are done.
 
-**5. The alarms and the tools.** In yellow, what else went wrong in the prompt (`⚠ hook ✗ Stop`: API errors,
+**5. The alarms, the tools and the skills.** In yellow, what else went wrong in the prompt (`⚠ hook ✗ Stop`: API errors,
 failing hooks, MCP servers that dropped); then the four tools the session used most, with how many of their calls
-failed.
+failed. Last, the skills the session loaded, by name without their plugin: `skills brainstorming, writing-plans`;
+those that do not fit in 32 columns are counted as `+2`.
 
 ### Project, Totals and Agents
 

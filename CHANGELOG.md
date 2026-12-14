@@ -2,6 +2,12 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.3.1 — 2026-12-14
+
+- **The skills pill names the skills**: `skills brainstorming, writing-plans` instead of a book and a count, without
+  the plugin's prefix; those that do not fit in 32 columns are counted as `+2`. It moved to the end of row 5, after
+  the tools, so it no longer pushes the todo off row 4.
+
 ## 2.3.0 — 2026-12-14
 
 - **Finer bars for the context and the limits**: 10 cells instead of 8, and the cell after the full ones is shaded by

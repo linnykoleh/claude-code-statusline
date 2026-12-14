@@ -46,7 +46,7 @@ export type Snapshot = {
   errors: Record<string, number>
   happened: TurnNow | null
   agents: AgentsSummary | null
-  skills: number
+  skills: string[] // the skills the session loaded, in the order it loaded them
   todos: Todo[]
   added: number
   removed: number
@@ -138,7 +138,7 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 2's gauges; row 4's prompt cache, agents and skills ---
+// --- pills: row 2's gauges; row 4's prompt cache and agents; row 5's skills ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
@@ -211,9 +211,18 @@ function agentsPill(s: Snapshot): Part {
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
 }
 
-/** The skills the session loaded, by count. */
+const SKILLS_LEN = 32 // the columns the skills' names take; the ones that do not fit are counted as "+N"
+
+/** The skills the session loaded, by name without their plugin: as many as fit, then how many more. */
 function skillsPill(s: Snapshot): Part {
-  return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)]) : []
+  if (!s.skills.length) return []
+  const names = s.skills.map(skill => printable(skill.slice(skill.lastIndexOf(':') + 1)))
+  let shown = 1
+  while (shown < names.length && widthOf(names.slice(0, shown + 1).join(', ')) <= SKILLS_LEN) shown++
+  const more = names.length - shown
+  const text = `${ICON.skills}${AFTER_ICON}skill${names.length === 1 ? '' : 's'} ${clip(names.slice(0, shown).join(', '), SKILLS_LEN)}${more ? ` +${more}` : ''}`
+
+  return pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(text)])
 }
 
 export function gaugesRow(s: Snapshot): Row {
@@ -348,15 +357,15 @@ export function workRow(s: Snapshot): Row {
   const pr = prPart(s.pr)
   if (pr.length) work.push(DOT, ...pr)
 
-  return { left: [work, cachePill(s), agentsPill(s), skillsPill(s), todoPart(s.todos)] }
+  return { left: [work, cachePill(s), agentsPill(s), todoPart(s.todos)] }
 }
 
-// --- row 5: what else went wrong in the prompt, and the tools the session used most ---
+// --- row 5: what else went wrong in the prompt, the tools the session used most, and its skills ---
 
-/** The alarms first, so a narrow row keeps them, then the tools used most. Today, the week and the project are panels
- * above the prompt; the burn rate ends row 3. */
+/** The alarms first, so a narrow row keeps them, then the tools used most, then the skills loaded. Today, the week and
+ * the project are panels above the prompt; the burn rate ends row 3. */
 export function totalsRow(s: Snapshot): Row {
-  return { left: [alarmsPart(s), ...doneTools(s)] }
+  return { left: [alarmsPart(s), ...doneTools(s), skillsPill(s)] }
 }
 
 // --- all rows ---

@@ -23,7 +23,7 @@ const SNAP: Snapshot = {
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
   counts: { Read: 6, Bash: 5, Edit: 2 }, errors: { Bash: 1 },
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: ['superpowers:brainstorming', 'writing-plans'],
   todos: [{ content: 'Read', status: 'completed', active: '' }, { content: 'Add the retry limit', status: 'in_progress', active: '' }],
   added: 97, removed: 37, files: 2, commitsToday: 3, pr: { number: 128, url: 'https://github.com/o/r/pull/128', state: 'approved', kind: 'pr' },
   totals: {
@@ -45,14 +45,14 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
   ].join(' '))
   expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ ▸ Add the retry limit (1/2)`)
-  expect(rows[4]).toBe('✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2') // the tools used most
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ▸ Add the retry limit (1/2)`)
+  expect(rows[4]).toBe(`✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ${pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans`)}`) // the tools used most, the skills
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
   for (const row of lines(SNAP, 80)) expect([...row].length).toBeLessThanOrEqual(80)
   const rows = lines(SNAP, 80)
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the skills and the todo went
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the todo went
   expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h')].join(' '))
 })
 
@@ -75,9 +75,19 @@ test('the session name takes up to 42 columns, cut to the room row 1 has left be
   expect(lines(named, 80)[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries*  ') // too little room: it goes
 })
 
+test('the skills pill ends row 5: the skills without their plugin, as many as fit in 32 columns, then how many more', () => {
+  const skillsOf = (skills: string[]) => lines({ ...SNAP, counts: {}, skills }, 160)[4]
+  expect(skillsOf(['cdn-db'])).toBe(pillOf(`${SKILLS}${GAP}skill cdn-db`))
+  expect(skillsOf(['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:test-driven-development', 'simplify']))
+    .toBe(pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans +2`))
+  expect(skillsOf(['plugin:a-skill-whose-name-is-longer-than-the-pill'])).toBe(pillOf(`${SKILLS}${GAP}skill a-skill-whose-name-is-longer-th…`))
+  expect(skillsOf(['evil\x1b[31m'])).toBe(pillOf(`${SKILLS}${GAP}skill evil`)) // no escape reaches the terminal
+  expect(lines({ ...SNAP, counts: {}, skills: [] }, 160).length).toBe(4) // no tools, no skills: no row 5
+})
+
 test('a short window keeps the first rows; nothing changed is still +0 −0', () => {
   expect(lines(SNAP, 160, 2).length).toBe(2)
-  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null, skills: 0 }
+  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null, skills: [] }
   expect(lines(quiet, 160)[3]).toBe('+0 −0')
 })
 
@@ -85,7 +95,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
     speed: null, running: [], counts: {}, errors: {}, happened: null, agents: null, todos: [], added: 0, removed: 0,
-    files: 0, commitsToday: null, pr: null, totals: null, skills: 0,
+    files: 0, commitsToday: null, pr: null, totals: null, skills: [],
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(3)
@@ -100,10 +110,10 @@ test('waiting: idle time on row 3, the prompt cache pill on row 4: how long it s
     cache: { warm: false, recache: 180_000 }, happened: null,
   }
   expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ Burn $11/h → ~$56 by 18:00')
-  expect(lines({ ...waiting, totals: null }, 200)[4]).toBe('✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2') // no burn rate: the tools alone
+  expect(lines({ ...waiting, totals: null }, 200)[4]).toBe(`✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ${pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans`)}`) // no burn rate: the tools alone
   expect(lines(waiting, 200)[3]).toStartWith(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)} │ `)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
-  expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ `)
+  expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ▸ `)
   expect(lines(warm, 200)[1]).not.toContain(CACHE) // row 2 is the context and the limits alone
 })
 
@@ -119,8 +129,8 @@ test('the effort: the session level, and the level of a turn in yellow only wher
 test('the burn rate ends row 3 and stays when it is narrow; the alarms start row 5, before the tools', () => {
   const alarmed: Snapshot = { ...SNAP, happened: { ...SNAP.happened!, hooks: ['Stop'], api: { n: 2, status: '529' } } }
   const wide = lines(alarmed, 160)
-  expect(wide[4]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2')
-  expect(lines(alarmed, 40)[4]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6') // the tools go first
+  expect(wide[4]).toBe(`⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ${pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans`)}`)
+  expect(lines(alarmed, 40)[4]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6') // the skills go first, then the tools
   expect(wide[2]).not.toContain('⚠') // row 3 keeps what failed and what was refused, not the alarms
   expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ Burn $11/h → ~$56 by 18:00') // the tools went
   expect(lines(SNAP, 30)[2]).toBe('Burn $11/h → ~$56 by 18:00')
