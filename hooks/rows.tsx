@@ -1,4 +1,4 @@
-// The five rows of the status line, built from a snapshot of the session as segments (text, colour, link), fitted to
+// The four rows of the status line, built from a snapshot of the session as segments (text, colour, link), fitted to
 // the width, then drawn with the surface's Box, Text and Link. Numbers are as dim as their labels; colour is for
 // state and identity, in Claude Code's own theme colours so the line follows the person's theme.
 
@@ -12,7 +12,7 @@ import type { RunningTool, Todo, Turn, TurnNow } from './transcript'
 
 export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
 export type Part = Seg[]
-export type Row = { left: Part[]; right?: Part[]; sep?: Seg; keepLast?: boolean } // keepLast: the parts before the last go first
+export type Row = { left: Part[]; right?: Part[]; sep?: Seg; keepLast?: number } // keepLast: so many parts at the end stay while those before them go
 
 export type Activity = 'working' | 'needs you' | 'waiting' | ''
 export type Limit = { label: string; percent: number; resetsAt: number | null } // ms
@@ -42,11 +42,8 @@ export type Snapshot = {
   speed: number | null
   cache: { warm: boolean; expiresAt?: number; recache?: number } | null
   running: RunningTool[]
-  counts: Record<string, number>
-  errors: Record<string, number>
   happened: TurnNow | null
   agents: AgentsSummary | null
-  skills: string[] // the skills the session loaded, in the order it loaded them
   todos: Todo[]
   added: number
   removed: number
@@ -82,10 +79,12 @@ function join(parts: Part[], sep: Seg): Part {
 /** The columns a row's right side takes, with the gap kept before it. */
 const rightWidth = (right: Part[]) => (right.length ? widthOfPart(join(right, { text: '  ' })) + GAP : 0)
 
-/** The parts, less as many from the end as do not fit: the terminal would cut a row in the middle of one. */
-export function fitParts(parts: Part[], width: number, sep: Seg = SEP, keepLast = false): Part[] {
+/** The parts, less as many as do not fit, from the end or from before the last `keepLast`: the terminal would cut a
+ * row in the middle of one. When the last `keepLast` do not fit together either, the first of them goes too. */
+export function fitParts(parts: Part[], width: number, sep: Seg = SEP, keepLast = 0): Part[] {
   const kept = parts.filter(p => p.length)
-  while (kept.length > 1 && widthOfPart(join(kept, sep)) > width) kept.splice(keepLast ? kept.length - 2 : kept.length - 1, 1)
+  while (kept.length > Math.max(1, keepLast) && widthOfPart(join(kept, sep)) > width) kept.splice(kept.length - 1 - keepLast, 1)
+  if (keepLast > 1 && widthOfPart(join(kept, sep)) > width) return fitParts(kept, width, sep, keepLast - 1)
 
   return kept
 }
@@ -138,12 +137,12 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 2's gauges; row 4's prompt cache and agents; row 5's skills ---
+// --- pills: row 2's gauges; row 4's prompt cache and agents ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
 const CAP_R = '\ue0b4'
-const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', skills: '\uf02d' }
+const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254' }
 const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
@@ -211,20 +210,6 @@ function agentsPill(s: Snapshot): Part {
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
 }
 
-const SKILLS_LEN = 32 // the columns the skills' names take; the ones that do not fit are counted as "+N"
-
-/** The skills the session loaded, by name without their plugin: as many as fit, then how many more. */
-function skillsPill(s: Snapshot): Part {
-  if (!s.skills.length) return []
-  const names = s.skills.map(skill => printable(skill.slice(skill.lastIndexOf(':') + 1)))
-  let shown = 1
-  while (shown < names.length && widthOf(names.slice(0, shown + 1).join(', ')) <= SKILLS_LEN) shown++
-  const more = names.length - shown
-  const text = `${ICON.skills}${AFTER_ICON}skill${names.length === 1 ? '' : 's'} ${clip(names.slice(0, shown).join(', '), SKILLS_LEN)}${more ? ` +${more}` : ''}`
-
-  return pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(text)])
-}
-
 export function gaugesRow(s: Snapshot): Row {
   const tint = TINTS[s.light ? 'light' : 'dark']
   const pills: Part[] = []
@@ -288,10 +273,11 @@ export function nowRow(s: Snapshot): Row {
   if (denied.length) {
     after.push([paint('warning', '⊘ '), dim(denied.map(([kind, n]) => `${n} ${DENIALS[kind] ?? printable(kind)}`).join(' · '))])
   }
+  // the alarms, then the burn rate, last, and kept while the parts before them go
+  const alarms = alarmsPart(s)
   const burn = burnPart(s)
 
-  // the burn rate last, and kept while the parts before it go; the alarms start row 5
-  return { left: [...before, ...doing, ...after, burn], keepLast: burn.length > 0 }
+  return { left: [...before, ...doing, ...after, alarms, burn], keepLast: Number(alarms.length > 0) + Number(burn.length > 0) }
 }
 
 /** How fast the 5-hour window spends, and where it ends up when the window resets. */
@@ -302,6 +288,8 @@ function burnPart(s: Snapshot): Part {
   return [{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ~${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]
 }
 
+const ALARMS_LEN = 48 // the columns the alarms take on row 3, beside the burn rate
+
 /** What else went wrong in the prompt: API errors, failing hooks, MCP servers that dropped. */
 function alarmsPart(s: Snapshot): Part {
   const happened = s.happened
@@ -310,21 +298,7 @@ function alarmsPart(s: Snapshot): Part {
   if (happened?.hooks.length) alarms.push(`hook ✗ ${happened.hooks.map(printable).join(', ')}`)
   if (happened?.mcp.length) alarms.push(`MCP ✗ ${happened.mcp.map(printable).join(', ')}`)
 
-  return alarms.length ? [paint('warning', '⚠ '), dim(alarms.join(' · '))] : []
-}
-
-/** The four tools the session used most, with how many of their calls failed: the start of row 5. */
-function doneTools(s: Snapshot): Part[] {
-  return Object.entries(s.counts)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 4)
-    .map(([name, n]) => {
-      const part: Part = [paint('success', '✓ '), paint('suggestion', toolName(name)), dim(` ×${n}`)]
-      const failed = s.errors[name]
-      if (failed) part.push(dim(` (${failed}`), paint('error', '✗'), dim(')'))
-
-      return part
-    })
+  return alarms.length ? [paint('warning', '⚠ '), dim(clip(alarms.join(' · '), ALARMS_LEN))] : []
 }
 
 // --- row 4: the work ---
@@ -360,19 +334,11 @@ export function workRow(s: Snapshot): Row {
   return { left: [work, cachePill(s), agentsPill(s), todoPart(s.todos)] }
 }
 
-// --- row 5: what else went wrong in the prompt, the tools the session used most, and its skills ---
-
-/** The alarms first, so a narrow row keeps them, then the tools used most, then the skills loaded. Today, the week and
- * the project are panels above the prompt; the burn rate ends row 3. */
-export function totalsRow(s: Snapshot): Row {
-  return { left: [alarmsPart(s), ...doneTools(s), skillsPill(s)] }
-}
-
 // --- all rows ---
 
 /** The rows, most important first, each fitted to `columns`; empty rows left out, at most `maxRows`. */
 export function buildRows(s: Snapshot, columns: number, maxRows: number): Row[] {
-  const rows = [identityRow(s, columns), gaugesRow(s), nowRow(s), workRow(s), totalsRow(s)]
+  const rows = [identityRow(s, columns), gaugesRow(s), nowRow(s), workRow(s)]
   const fitted: Row[] = []
   for (const row of rows) {
     const right = row.right?.filter(p => p.length) ?? []

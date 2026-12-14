@@ -1,5 +1,5 @@
-// The status line as a Claude Code mod: five rows under the prompt (identity, gauges, what runs now, the work, the
-// totals of many sessions), the rows of the agent list, and /totals with the numbers that do not fit five rows.
+// The status line as a Claude Code mod: four rows under the prompt (identity, gauges, what runs now, the work), the
+// Project, Totals, Agents and Session panels above it, the rows of the agent list, and /totals.
 //
 // The render hook only reads what timers keep up to date, so drawing never waits on git, a transcript or the network:
 // every second the session's transcript is read from where it stopped and the line redrawn; every few seconds git
@@ -10,10 +10,10 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { registerAgentRows } from './agent-row'
 import { dayOf, firstLine, fmtDuration, fmtTokens, fmtUsd, parseTs } from './format'
-import { agentRows, columnWidth, drawPanel, projectColumns, totalsColumns } from './panel'
+import { agentRows, columnWidth, drawPanel, projectColumns, sessionRows, totalsColumns } from './panel'
 import type { AgentEntry } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
-import type { AgentsSummary, Activity, Limit, Pr, Snapshot } from './rows'
+import type { AgentsSummary, Activity, Limit, Pr, Row, Snapshot } from './rows'
 import {
   branchStatus, changedFiles, countCommits, paths, projectChanges, pullRequest, repoTop, scanTotals,
   syncSession,
@@ -100,7 +100,7 @@ export const register: Register = (on, options) => {
     return rows.length ? drawRows({ Box, Text, Link }, rows) : next(e)
   })
 
-  // the band above the prompt: the Project, Totals and Agents buttons, and the panel the pressed one opens
+  // the band above the prompt: the Project, Totals, Agents and Session buttons, and the panel the pressed one opens
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const { Box, Button, Text, Link } = $.ui.resolve(e)
@@ -111,14 +111,21 @@ export const register: Register = (on, options) => {
         <Button key="project" plain label={open === 'project' ? 'Project ▴' : 'Project ▾'} onPress={() => toggle('project')} />
         <Button key="totals" plain label={open === 'totals' ? 'Totals ▴' : 'Totals ▾'} onPress={() => toggle('totals')} />
         <Button key="agents" plain label={open === 'agents' ? 'Agents ▴' : 'Agents ▾'} onPress={() => toggle('agents')} />
+        <Button key="session" plain label={open === 'session' ? 'Session ▴' : 'Session ▾'} onPress={() => toggle('session')} />
       </Box>
     )
     if (!open) return buttons
     await ensureSession($)
-    if (open === 'agents') {
-      await readAgents($)
-      const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
-      const rows = agentRows([...agentsSeen.values()], await $.clock.now(), frame, e.props.bodyColumns, max)
+    if (open === 'agents' || open === 'session') {
+      let rows: Row[]
+      if (open === 'session') {
+        const s = session.main
+        rows = sessionRows(s.counts, s.errors, s.skills, e.props.bodyColumns, Math.max(3, Math.min(10, e.props.maxRows - 1)))
+      } else {
+        await readAgents($)
+        const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
+        rows = agentRows([...agentsSeen.values()], await $.clock.now(), frame, e.props.bodyColumns, max)
+      }
 
       return (
         <Box flexDirection="column">
@@ -337,11 +344,8 @@ async function snapshot($: $): Promise<Snapshot> {
         }
       : null,
     running: Object.values(s.running),
-    counts: s.counts,
-    errors: s.errors,
     happened: s.now,
     agents: agentsSummary(),
-    skills: s.skills,
     todos: s.todos,
     added: change.added,
     removed: change.removed,

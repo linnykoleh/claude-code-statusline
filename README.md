@@ -2,15 +2,16 @@
 
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
 and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its tools, the lines changed,
-commits and the pull request, the prompt cache, agents and skills, and the burn rate, in five rows under the prompt;
-panels with this project's totals, those of today, this week, 30 days and 6 months, and the session's agents.
+commits and the pull request, the prompt cache and agents, and the burn rate, in four rows under the prompt; panels
+with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and the tools and
+skills it used.
 
 [![Version](https://img.shields.io/github/v/release/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache and agents, and the current todo; the tools used most and a pill naming the skills loaded; and the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache and agents, and the current todo; and the running agents with their token graph, context, cost and time](demo/statusline.png)
 
 *Made-up data.*
 
@@ -21,7 +22,7 @@ panels with this project's totals, those of today, this week, 30 days and 6 mont
 ## Contents
 
 - [Install](#install) · [Update](#update) · [From the Python command (0.x)](#from-the-python-command-0x)
-- [Reading the status line](#reading-the-status-line): the five rows, the panels, the agent rows, colours
+- [Reading the status line](#reading-the-status-line): the four rows, the panels, the agent rows, colours
 - [Settings](#settings) · [Commands](#commands) · [How it works](#how-it-works)
 - [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Development](#development) ·
   [Changelog](CHANGELOG.md)
@@ -84,15 +85,14 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
 ◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today · PR #128 approved │ (  59m) │ (🤖 5 · $3.43) │ (  2) │ ▸ Add the retry limit (1/3)
-✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ✓ Grep ×2
++97 −37 in 2 files · 3 commits today · PR #128 approved │ (  cache 59m left) │ (🤖 5 · $3.43) │ ▸ Add the retry limit (1/3)
 ```
 
 A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first, keeping what
-matters most (the time and cost of row 1, the burn rate of row 3, the alarms of row 5); a short window drops rows
+matters most (the time and cost of row 1, the alarms and the burn rate of row 3); a short window drops rows
 from the bottom.
 
-### The five rows
+### The four rows
 
 **1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the turn,
 `fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the [Issue
@@ -108,8 +108,9 @@ shows as a light quarter, not a whole cell.
 permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
 long it has taken, what it has cost so far and how fast the last answer was written; while waiting, how long ago it
 ended. Then the skill at work, the (at most two) tools running now with the file or pattern they work on, the last
-call that failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window
-costs an hour, and where it ends up when the window resets.
+call that failed (`✗`) and the calls that were refused (`⊘`). Then, in yellow, what else went wrong in the prompt
+(`⚠ hook ✗ Stop`: API errors, failing hooks, MCP servers that dropped). Last, the burn rate: what the current 5-hour
+window costs an hour, and where it ends up when the window resets.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
@@ -120,14 +121,9 @@ costs more and counts more against the limits. The pill is amber in its last min
 +180k tok`, how many tokens the next prompt writes again. Then the agents of the session and what they cost (purple
 while one runs). Last, the todo at work and how many are done.
 
-**5. The alarms, the tools and the skills.** In yellow, what else went wrong in the prompt (`⚠ hook ✗ Stop`: API errors,
-failing hooks, MCP servers that dropped); then the four tools the session used most, with how many of their calls
-failed. Last, the skills the session loaded, by name without their plugin: `skills brainstorming, writing-plans`;
-those that do not fit in 32 columns are counted as `+2`.
+### Project, Totals, Agents and Session
 
-### Project, Totals and Agents
-
-Three buttons above the prompt open a panel each, one at a time; click the open one again to close it. Without a
+Four buttons above the prompt open a panel each, one at a time; click the open one again to close it. Without a
 mouse: `ctrl+x tab` to the band, then Enter.
 
 | Panel | Shows |
@@ -135,6 +131,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 | **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
+| **Session** | what Claude did in the session: every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`); then the skills it loaded, by their full names (`superpowers:brainstorming`) |
 
 ### Agent rows
 
@@ -173,7 +170,7 @@ echo '{"issueUrl":"https://example.atlassian.net/browse/{key}"}' | claude plugin
 
 | Command | Does |
 |---|---|
-| `/totals` | prints the five rows and the totals of the session, today, this week, 30 days, 6 months and this project in the transcript, where you can copy them |
+| `/totals` | prints the four rows and the totals of the session, today, this week, 30 days, 6 months and this project in the transcript, where you can copy them |
 
 ## How it works
 
@@ -213,8 +210,8 @@ rm -rf ~/.cache/claude-code-statusline-mod
 .claude-plugin/   plugin.json (the mod and its option), marketplace.json, icon.png
 hooks/            the hooks module
   register.tsx      the hooks, and the timers that keep the numbers fresh
-  rows.tsx          the five rows
-  panel.tsx         the Project, Totals and Agents panels
+  rows.tsx          the four rows
+  panel.tsx         the Project, Totals, Agents and Session panels
   agent-row.ts      the agent rows under the prompt
   sources.ts        reading transcripts, git, gh and the price table through Claude Code
   transcript.ts     what a session does, from its transcript

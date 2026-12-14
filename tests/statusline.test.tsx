@@ -2,15 +2,15 @@ import type { On, RenderElement, RenderPropsOf } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { buildRows, plainRow } from '../hooks/rows'
-import type { Snapshot } from '../hooks/rows'
+import type { Row, Snapshot } from '../hooks/rows'
 import { prettyModel } from '../hooks/register'
-import { agentRows, projectColumns, totalsColumns } from '../hooks/panel'
+import { agentRows, projectColumns, sessionRows, totalsColumns } from '../hooks/panel'
 import type { AgentEntry } from '../hooks/panel'
 
 const NOW = Date.parse('2026-12-10T12:00:00')
-// a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
+// a pill's rounded ends, and the icons of context (sun, cloud), cache and agents
 const [L, R] = ['\ue0b6', '\ue0b4']
-const [SUN, CLOUD, CACHE, ROBOT, SKILLS] = ['\uf185', '\uf0c2', '\uf254', '🤖', '\uf02d']
+const [SUN, CLOUD, CACHE, ROBOT] = ['\uf185', '\uf0c2', '\uf254', '🤖']
 const pillOf = (text: string) => `${L}${text}${R}`
 const GAP = '  ' // after an icon
 const SNAP: Snapshot = {
@@ -21,9 +21,8 @@ const SNAP: Snapshot = {
   activity: 'working', turn: { n: 12, start: NOW - 73_000, busy: true, end: null, took: null }, promptCost: 0.42, speed: 42,
   cache: null,
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
-  counts: { Read: 6, Bash: 5, Edit: 2 }, errors: { Bash: 1 },
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: ['superpowers:brainstorming', 'writing-plans'],
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 },
   todos: [{ content: 'Read', status: 'completed', active: '' }, { content: 'Add the retry limit', status: 'in_progress', active: '' }],
   added: 97, removed: 37, files: 2, commitsToday: 3, pr: { number: 128, url: 'https://github.com/o/r/pull/128', state: 'approved', kind: 'pr' },
   totals: {
@@ -35,9 +34,9 @@ const SNAP: Snapshot = {
 
 const lines = (s: Snapshot, columns: number, maxRows = 5) => buildRows(s, columns, maxRows).map(r => plainRow(r, columns))
 
-test('five rows on a wide screen: identity with time and cost at the edge, pills, now, work, totals', () => {
+test('four rows on a wide screen: identity with time and cost at the edge, pills, now, work', () => {
   const rows = lines(SNAP, 160)
-  expect(rows.length).toBe(5)
+  expect(rows.length).toBe(4)
   expect(rows[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries')
   expect(rows[0]).toEndWith('⏱ 2h 14m  $12.40')
   expect(rows[0]!.length).toBe(160)
@@ -46,7 +45,6 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   ].join(' '))
   expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
   expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ▸ Add the retry limit (1/2)`)
-  expect(rows[4]).toBe(`✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ${pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans`)}`) // the tools used most, the skills
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
@@ -75,27 +73,17 @@ test('the session name takes up to 42 columns, cut to the room row 1 has left be
   expect(lines(named, 80)[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries*  ') // too little room: it goes
 })
 
-test('the skills pill ends row 5: the skills without their plugin, as many as fit in 32 columns, then how many more', () => {
-  const skillsOf = (skills: string[]) => lines({ ...SNAP, counts: {}, skills }, 160)[4]
-  expect(skillsOf(['cdn-db'])).toBe(pillOf(`${SKILLS}${GAP}skill cdn-db`))
-  expect(skillsOf(['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:test-driven-development', 'simplify']))
-    .toBe(pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans +2`))
-  expect(skillsOf(['plugin:a-skill-whose-name-is-longer-than-the-pill'])).toBe(pillOf(`${SKILLS}${GAP}skill a-skill-whose-name-is-longer-th…`))
-  expect(skillsOf(['evil\x1b[31m'])).toBe(pillOf(`${SKILLS}${GAP}skill evil`)) // no escape reaches the terminal
-  expect(lines({ ...SNAP, counts: {}, skills: [] }, 160).length).toBe(4) // no tools, no skills: no row 5
-})
-
 test('a short window keeps the first rows; nothing changed is still +0 −0', () => {
   expect(lines(SNAP, 160, 2).length).toBe(2)
-  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null, skills: [] }
+  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null }
   expect(lines(quiet, 160)[3]).toBe('+0 −0')
 })
 
 test('a new session without totals, transcript or limits still draws who and where', () => {
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
-    speed: null, running: [], counts: {}, errors: {}, happened: null, agents: null, todos: [], added: 0, removed: 0,
-    files: 0, commitsToday: null, pr: null, totals: null, skills: [],
+    speed: null, running: [], happened: null, agents: null, todos: [], added: 0, removed: 0,
+    files: 0, commitsToday: null, pr: null, totals: null,
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(3)
@@ -110,7 +98,6 @@ test('waiting: idle time on row 3, the prompt cache pill on row 4: how long it s
     cache: { warm: false, recache: 180_000 }, happened: null,
   }
   expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ Burn $11/h → ~$56 by 18:00')
-  expect(lines({ ...waiting, totals: null }, 200)[4]).toBe(`✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ${pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans`)}`) // no burn rate: the tools alone
   expect(lines(waiting, 200)[3]).toStartWith(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)} │ `)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
   expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ▸ `)
@@ -126,12 +113,14 @@ test('the effort: the session level, and the level of a turn in yellow only wher
   expect(head('', '')).toStartWith('Opus 5.5 │')
 })
 
-test('the burn rate ends row 3 and stays when it is narrow; the alarms start row 5, before the tools', () => {
+test('the alarms join row 3 before Burn and stay, with it, when it is narrow', () => {
   const alarmed: Snapshot = { ...SNAP, happened: { ...SNAP.happened!, hooks: ['Stop'], api: { n: 2, status: '529' } } }
-  const wide = lines(alarmed, 160)
-  expect(wide[4]).toBe(`⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2 │ ${pillOf(`${SKILLS}${GAP}skills brainstorming, writing-plans`)}`)
-  expect(lines(alarmed, 40)[4]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ ✓ Read ×6') // the skills go first, then the tools
-  expect(wide[2]).not.toContain('⚠') // row 3 keeps what failed and what was refused, not the alarms
+  expect(lines(alarmed, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ ⚠ API 529 ×2 · hook ✗ Stop │ Burn $11/h → ~$56 by 18:00')
+  expect(lines(alarmed, 80)[2]).toBe('⚠ API 529 ×2 · hook ✗ Stop │ Burn $11/h → ~$56 by 18:00')
+  expect(lines({ ...alarmed, totals: null }, 40)[2]).toBe('⚠ API 529 ×2 · hook ✗ Stop') // no Burn: the alarm last
+  expect(lines(alarmed, 40)[2]).toBe('Burn $11/h → ~$56 by 18:00') // both do not fit: the alarm goes, Burn stays whole
+  const many: Snapshot = { ...SNAP, happened: { ...SNAP.happened!, hooks: ['Stop', 'PreToolUse', 'PostToolUse'], mcp: ['jira', 'gitlab', 'idp-backstage'] } }
+  expect(lines(many, 100)[2]).toBe('⚠ hook ✗ Stop, PreToolUse, PostToolUse · MCP ✗ ji… │ Burn $11/h → ~$56 by 18:00') // cut to 48
   expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ Burn $11/h → ~$56 by 18:00') // the tools went
   expect(lines(SNAP, 30)[2]).toBe('Burn $11/h → ~$56 by 18:00')
 })
@@ -198,7 +187,7 @@ test('where the organization draws the status line, the mod leaves it alone', as
   await ui.unmount()
 })
 
-test('the Project, Totals and Agents buttons above the prompt open their panels, one at a time, as tabs', async ($, on) => {
+test('the Project, Totals, Agents and Session buttons above the prompt open their panels, one at a time, as tabs', async ($, on) => {
   mock.clock(on, { now: NOW })
   engine(on)
   const props: RenderPropsOf['AbovePrompt'] = {
@@ -221,10 +210,27 @@ test('the Project, Totals and Agents buttons above the prompt open their panels,
   await ui.press({ key: 'agents' }) // the third tab
   await ui.redraw(props)
   expect(flat(await ui.drawn())).toContain('No agents in this session yet.')
-  await ui.press({ key: 'agents' })
+  await ui.press({ key: 'session' }) // the fourth tab
+  await ui.redraw(props)
+  expect(flat(await ui.drawn())).toContain('No tools in this session yet.')
+  await ui.press({ key: 'session' })
   await ui.redraw(props)
   expect(flat(await ui.drawn())).toBe('')
   await ui.unmount()
+})
+
+test('the Session panel: every tool by count with its failures, then the skills by full name, wrapped', () => {
+  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
+  expect(plain(sessionRows({ Read: 6, Bash: 5, Edit: 2, Grep: 2 }, { Bash: 1 }, ['superpowers:brainstorming', 'cdn-db'], 100, 10)))
+    .toEqual(['tools   Read ×6 · Bash ×5 (1✗) · Edit ×2 · Grep ×2', 'skills  superpowers:brainstorming · cdn-db'])
+  expect(plain(sessionRows({ Read: 6, Bash: 5, Edit: 2, Grep: 2 }, {}, [], 30, 10)))
+    .toEqual(['tools   Read ×6 · Bash ×5', '        Edit ×2 · Grep ×2'])
+  expect(plain(sessionRows({}, {}, ['cdn-db'], 100, 10))).toEqual(['skills  cdn-db'])
+  expect(plain(sessionRows({}, {}, [], 100, 10))).toEqual(['No tools in this session yet.'])
+  expect(plain(sessionRows({ Bash: 1 }, {}, ['plugin:a-skill-whose-name-is-much-longer-than-thirty'], 30, 10)))
+    .toEqual(['tools   Bash ×1', 'skills  plugin:a-skill-whose-name-is-much-longer-than-thirty'])
+  expect(sessionRows({ A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 }, {}, ['s'], 20, 2).length).toBe(2)
+  expect(plain(sessionRows({ 'evil\x1b[31m': 1 }, {}, ['bad\x1b]0;x\x07'], 100, 10))).toEqual(['tools   evil ×1', 'skills  bad']) // no escape reaches the terminal
 })
 
 test('the Agents panel: a line of totals, then an agent a line, those that run first, the newest next', () => {

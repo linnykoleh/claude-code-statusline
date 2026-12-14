@@ -2,6 +2,15 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.4.0 — 2026-12-14
+
+- **A Session button** above the prompt, beside Project, Totals and Agents, opens what Claude did in the session:
+  every tool it used, from the most used, with how many of its calls failed, then the skills it loaded by their full
+  names. The lists wrap instead of being cut.
+- **Four rows under the prompt instead of five**: the tools used most and the skills pill moved into the Session
+  panel. The alarms (`⚠ API 529 ×2 · hook ✗ Stop`) join row 3 before the burn rate, cut to 48 columns; on a narrow
+  screen they stay with it while the parts before them go, and give way to it when the two do not fit together.
+
 ## 2.3.1 — 2026-12-14
 
 - **The skills pill names the skills**: `skills brainstorming, writing-plans` instead of a book and a count, without

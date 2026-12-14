@@ -1,12 +1,12 @@
 // The panels in the band above the prompt, each opened by its button: Project, this project over all its sessions;
 // Totals, a column for each period: the session, today, this week, the last 30 days, the last 6 months; Agents, a line
-// for each agent of the session. A column is a dim label, the value in bold, and a dim line of detail, as the band's
-// other panels read.
+// for each agent of the session; Session, the tools and skills the session used. A column is a dim label, the value in
+// bold, and a dim line of detail, as the band's other panels read.
 
 import type { Color } from 'claude-code'
 
 import { fmtElapsed, spark } from './agent-row'
-import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, widthOf } from './format'
+import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from './format'
 import type { Row, Seg } from './rows'
 import type { ProjectTotals, Totals } from './totals'
 
@@ -126,6 +126,54 @@ function agentRow(a: AgentEntry, now: number, frame: number, width: number, type
     left: [[mark, { text: type, color: 'permission' }, { text: '  ' }, { text: clip(a.label, room) }]],
     right: [rightSegs],
   }
+}
+
+const LABEL = 8 // the Session panel's column of labels
+
+/**
+ * The Session panel: every tool the session used, from the most used, with how many of its calls failed, then the
+ * skills it loaded by their full names; each list wrapped under its label, at most `max` lines.
+ */
+export function sessionRows(
+  counts: Record<string, number>, errors: Record<string, number>, skills: readonly string[], width: number, max: number,
+): Row[] {
+  const tools = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, n]) => {
+      const item: Seg[] = [{ text: toolName(name), color: 'suggestion' }, dim(` ×${n}`)]
+      if (errors[name]) item.push(dim(` (${errors[name]}`), { text: '✗', color: 'error' }, dim(')'))
+
+      return item
+    })
+  const rows = [...section('tools', tools, width), ...section('skills', skills.map(skill => [{ text: printable(skill) }]), width)]
+  if (!rows.length) return [{ left: [[dim('No tools in this session yet.')]], sep: { text: '' } }]
+
+  return rows.slice(0, Math.max(1, max))
+}
+
+/** A list under its label: the items joined by dots and wrapped to the width, the next lines set in under the label. */
+function section(label: string, items: Seg[][], width: number): Row[] {
+  const room = width - LABEL
+  const lines: Seg[][] = []
+  let line: Seg[] = []
+  let used = 0
+  for (const item of items) {
+    const itemWidth = widthOf(item.map(seg => seg.text).join(''))
+    if (line.length && used + 3 + itemWidth > room) {
+      lines.push(line)
+      line = []
+      used = 0
+    }
+    if (line.length) {
+      line.push(dim(' · '))
+      used += 3
+    }
+    line.push(...item)
+    used += itemWidth
+  }
+  if (line.length) lines.push(line)
+
+  return lines.map((segs, i) => ({ left: [[dim((i ? '' : label).padEnd(LABEL)), ...segs]], sep: { text: '' } }))
 }
 
 type Els = { Box: any; Text: any }

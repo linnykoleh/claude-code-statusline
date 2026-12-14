@@ -47,9 +47,8 @@ const SNAP: Snapshot = {
   activity: 'working', turn: { n: 12, start: NOW - 74_000, busy: true, end: null, took: null }, promptCost: 0.42, speed: 42,
   cache: { warm: true, expiresAt: NOW + 59 * 60_000 },
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 3000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
-  counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 }, errors: { Bash: 1 },
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: ['superpowers:brainstorming', 'writing-plans'],
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 },
   todos: [
     { content: 'Read the retry loop', status: 'completed', active: '' },
     { content: 'Add the retry limit', status: 'in_progress', active: '' },
@@ -124,7 +123,7 @@ function terminal(): string {
   const bodyColumns = COLUMNS - 5
   const width = columnWidth(bodyColumns)
   const band = [
-    `<div class="line"><span></span><span>Project ▾  <span class="inv">Totals ▴</span>  Agents ▾ <span class="dim">[-]</span></span></div>`,
+    `<div class="line"><span></span><span>Project ▾  <span class="inv">Totals ▴</span>  Agents ▾  Session ▾ <span class="dim">[-]</span></span></div>`,
     panel(totalsColumns(SNAP.totals, { cost: SNAP.cost, tokens: [12_000, 210_000, 300_000, 1_400_000] }), width),
   ]
   const rule = `<div class="rule">${'─'.repeat(COLUMNS)}</div>`
@@ -189,7 +188,7 @@ function shoot(html: string, out: string, width: number, height: number, scale =
   console.log(out)
 }
 
-const lines = 17 // band 4, prompt 3, status 5, a blank, the agent list 4
+const lines = 16 // band 4, prompt 3, status 4, a blank, the agent list 4
 const termWidth = Math.ceil(COLUMNS * 9.04 + 44)
 shoot(page(`<div style="padding:24px">${window(terminal())}</div>`), join(ROOT, 'demo/statusline.png'), termWidth + 48, Math.ceil(lines * 21.75 + 36 + 34 + 48 + 4))
 
