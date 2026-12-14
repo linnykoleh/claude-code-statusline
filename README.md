@@ -3,15 +3,15 @@
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
 and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its tools, the lines changed,
 commits and the pull request, the prompt cache, agents and skills, and the burn rate, in four rows under the prompt; panels
-with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and the tools and
-skills it used.
+with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and its todo list,
+tools and skills.
 
 [![Version](https://img.shields.io/github/v/release/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills, and the current todo; and the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills; and the running agents with their token graph, context, cost and time](demo/statusline.png)
 
 *Made-up data.*
 
@@ -85,7 +85,7 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
 ◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today · PR #128 approved │ (  cache 59m left) │ (🤖 5 · $3.43) │ (  2) │ ▸ Add the retry limit (1/3)
++97 −37 in 2 files · 3 commits today · PR #128 approved │ (  cache 59m left) │ (🤖 5 · $3.43) │ (  2)
 ```
 
 A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first, keeping what
@@ -120,7 +120,7 @@ costs a tenth of the input price; after it, the next prompt writes the whole con
 costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache cold ·
 +180k tok`, how many tokens the next prompt writes again. Then the agents of the session and what they cost (purple
 while one runs), and how many skills it loaded (a book); the Agents and Session panels above the prompt name them.
-Last, the todo at work and how many are done.
+Claude's todo list is in the Session panel.
 
 ### Project, Totals, Agents and Session
 
@@ -132,7 +132,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 | **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
-| **Session** | what Claude did in the session: every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`); then the skills it loaded, by their full names (`superpowers:brainstorming`) |
+| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`); then the skills it loaded, by their full names (`superpowers:brainstorming`) |
 
 ### Agent rows
 

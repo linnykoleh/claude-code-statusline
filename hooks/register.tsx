@@ -119,8 +119,7 @@ export const register: Register = (on, options) => {
     if (open === 'agents' || open === 'session') {
       let rows: Row[]
       if (open === 'session') {
-        const s = session.main
-        rows = sessionRows(s.counts, s.errors, s.skills, e.props.bodyColumns, Math.max(3, Math.min(10, e.props.maxRows - 1)))
+        rows = sessionRows(session.main, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)))
       } else {
         await readAgents($)
         const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
@@ -347,7 +346,6 @@ async function snapshot($: $): Promise<Snapshot> {
     happened: s.now,
     agents: agentsSummary(),
     skills: s.skills.length,
-    todos: s.todos,
     added: change.added,
     removed: change.removed,
     files: change.files,

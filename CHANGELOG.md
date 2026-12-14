@@ -2,6 +2,12 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.5.0 — 2026-12-14
+
+- **Claude's todo list moved into the Session panel**, at its top, a line each: `✓` done, `▸` at work (yellow), `·`
+  waiting. Row 4 no longer shows the todo at work. The panel shows up to 15 lines; when it has more, its last line
+  says how many (`+3 more`).
+
 ## 2.4.1 — 2026-12-14
 
 - **The skills pill is back on row 4**, after the agents', with how many skills the session loaded; the Session panel

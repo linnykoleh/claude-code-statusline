@@ -49,11 +49,6 @@ const SNAP: Snapshot = {
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 3000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
   agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
-  todos: [
-    { content: 'Read the retry loop', status: 'completed', active: '' },
-    { content: 'Add the retry limit', status: 'in_progress', active: '' },
-    { content: 'Test three failures in a row', status: 'pending', active: '' },
-  ],
   added: 97, removed: 37, files: 2, commitsToday: 3, pr: { number: 128, url: '', state: 'approved', kind: 'pr' },
   totals: {
     generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 532e6, cost: 745 },

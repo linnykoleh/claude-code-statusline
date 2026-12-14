@@ -8,7 +8,7 @@ import {
   BAR_CELLS, SPINNER, barQuarters, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
 } from './format'
 import type { Totals } from './totals'
-import type { RunningTool, Todo, Turn, TurnNow } from './transcript'
+import type { RunningTool, Turn, TurnNow } from './transcript'
 
 export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
 export type Part = Seg[]
@@ -45,7 +45,6 @@ export type Snapshot = {
   happened: TurnNow | null
   agents: AgentsSummary | null
   skills: number // how many skills the session loaded; the Session panel names them
-  todos: Todo[]
   added: number
   removed: number
   files: number
@@ -319,17 +318,6 @@ function prPart(pr: Pr | null): Part {
   return out
 }
 
-function todoPart(todos: readonly Todo[]): Part {
-  const list = todos.filter(t => t.status !== 'deleted')
-  if (!list.length) return []
-  const done = list.filter(t => t.status === 'completed').length
-  const progress = dim(` (${done}/${list.length})`)
-  if (done === list.length) return [paint('success', '✓ '), { text: 'All done' }, progress]
-  const current = list.find(t => t.status === 'in_progress') ?? list.find(t => t.status !== 'completed')!
-
-  return [paint('warning', '▸ '), { text: clip(current.content, 48) }, progress]
-}
-
 export function workRow(s: Snapshot): Row {
   const work: Part = [paint('success', `+${s.added}`), { text: ' ' }, paint('error', `−${s.removed}`)]
   if (s.files) work.push(dim(` in ${s.files} file${s.files === 1 ? '' : 's'}`))
@@ -337,7 +325,7 @@ export function workRow(s: Snapshot): Row {
   const pr = prPart(s.pr)
   if (pr.length) work.push(DOT, ...pr)
 
-  return { left: [work, cachePill(s), agentsPill(s), skillsPill(s), todoPart(s.todos)] }
+  return { left: [work, cachePill(s), agentsPill(s), skillsPill(s)] }
 }
 
 // --- all rows ---

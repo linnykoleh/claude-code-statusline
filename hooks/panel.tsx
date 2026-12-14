@@ -1,6 +1,6 @@
 // The panels in the band above the prompt, each opened by its button: Project, this project over all its sessions;
 // Totals, a column for each period: the session, today, this week, the last 30 days, the last 6 months; Agents, a line
-// for each agent of the session; Session, the tools and skills the session used. A column is a dim label, the value in
+// for each agent of the session; Session, its todo list and the tools and skills it used. A column is a dim label, the value in
 // bold, and a dim line of detail, as the band's other panels read.
 
 import type { Color } from 'claude-code'
@@ -9,6 +9,7 @@ import { fmtElapsed, spark } from './agent-row'
 import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from './format'
 import type { Row, Seg } from './rows'
 import type { ProjectTotals, Totals } from './totals'
+import type { Todo } from './transcript'
 
 export type Column = { label: string; value: string; detail: string }
 
@@ -130,13 +131,22 @@ function agentRow(a: AgentEntry, now: number, frame: number, width: number, type
 
 const LABEL = 8 // the Session panel's column of labels
 
+/** What the Session panel lists: the session's todo list, the tools it called and how many failed, its skills. */
+export type SessionUse = {
+  todos: readonly Todo[]
+  counts: Record<string, number>
+  errors: Record<string, number>
+  skills: readonly string[]
+}
+
+const TODO_MARKS: Record<string, Seg> = { completed: { text: '✓ ', color: 'success' }, in_progress: { text: '▸ ', color: 'warning' } }
+
 /**
- * The Session panel: every tool the session used, from the most used, with how many of its calls failed, then the
- * skills it loaded by their full names; each list wrapped under its label, at most `max` lines.
+ * The Session panel: what Claude means to do, its todo list, a line each; every tool it used, from the most used, with
+ * how many of its calls failed; the skills it loaded by their full names. The tools and skills are wrapped under their
+ * label; at most `max` lines, the last saying how many more there are.
  */
-export function sessionRows(
-  counts: Record<string, number>, errors: Record<string, number>, skills: readonly string[], width: number, max: number,
-): Row[] {
+export function sessionRows({ todos, counts, errors, skills }: SessionUse, width: number, max: number): Row[] {
   const tools = Object.entries(counts)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([name, n]) => {
@@ -145,10 +155,28 @@ export function sessionRows(
 
       return item
     })
-  const rows = [...section('tools', tools, width), ...section('skills', skills.map(skill => [{ text: printable(skill) }]), width)]
+  const rows = [
+    ...todoRows(todos, width),
+    ...section('tools', tools, width),
+    ...section('skills', skills.map(skill => [{ text: printable(skill) }]), width),
+  ]
   if (!rows.length) return [{ left: [[dim('No tools in this session yet.')]], sep: { text: '' } }]
+  if (rows.length <= max) return rows
+  const kept = Math.max(1, max - 1)
 
-  return rows.slice(0, Math.max(1, max))
+  return [...rows.slice(0, kept), { left: [[dim(`+${rows.length - kept} more`)]], sep: { text: '' } }]
+}
+
+/** The todo list, a line each: `✓` done, `▸` at work, `·` waiting. */
+function todoRows(todos: readonly Todo[], width: number): Row[] {
+  return todos
+    .filter(t => t.status !== 'deleted')
+    .map((t, i) => {
+      const text = clip(t.content, width - LABEL - 2)
+      const item: Seg[] = [TODO_MARKS[t.status] ?? dim('· '), t.status === 'completed' ? dim(text) : { text }]
+
+      return { left: [[dim((i ? '' : 'todo').padEnd(LABEL)), ...item]], sep: { text: '' } }
+    })
 }
 
 /** A list under its label: the items joined by dots and wrapped to the width, the next lines set in under the label. */
