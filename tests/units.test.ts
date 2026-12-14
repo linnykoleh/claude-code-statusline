@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { barCells, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
+import { barQuarters, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
 import { burnRate, costOf, mondayOf, parseFile, summarize } from '../hooks/totals'
 import type { FileUsage, Prices } from '../hooks/totals'
 import { applyLine, lineDiff, newState, speed, wholeLines } from '../hooks/transcript'
@@ -25,8 +25,8 @@ test('outside text is printable, clipped by columns, and wide characters take tw
   expect(toolName('mcp__claude_ai_Jira__jira_search')).toBe('jira_search')
 })
 
-test('a bar has whole cells only, and any use lights one', () => {
-  expect([barCells(0), barCells(0.01), barCells(0.61), barCells(1), barCells(1.4)]).toEqual([0, 1, 9, 14, 14])
+test('a bar fills by quarters of its 10 cells, and any use fills one', () => {
+  expect([0, 0.01, 0.28, 0.61, 1, 1.4].map(f => barQuarters(f))).toEqual([0, 1, 11, 24, 40, 40])
 })
 
 test('lines are counted by what is not common to both versions', () => {

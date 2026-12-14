@@ -5,7 +5,7 @@
 import type { Color } from 'claude-code'
 
 import {
-  SPINNER, barCells, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
+  BAR_CELLS, SPINNER, barQuarters, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
 } from './format'
 import type { Totals } from './totals'
 import type { RunningTool, Todo, Turn, TurnNow } from './transcript'
@@ -59,7 +59,8 @@ export type Snapshot = {
 const SEP: Seg = { text: ' │ ', dim: true }
 const DOT: Seg = { text: ' · ', dim: true }
 const GAP = 2 // columns kept between the left and the right of row 1
-const TITLE_LEN = 32
+const TITLE_LEN = 42 // the session's name at most; less when row 1 has less room
+const TITLE_MIN = 16 // below this the name is cut no further: the row's fitting drops it whole
 const RUNNING_TOOL_MS = 15 * 60_000 // a tool that started earlier and never got its result is not shown
 const ISSUE_KEY = /([A-Z][A-Z0-9]+-\d+)/
 const DENIALS: Record<string, string> = {
@@ -77,6 +78,9 @@ export const widthOfPart = (part: Part) => widthOf(plainOf(part))
 function join(parts: Part[], sep: Seg): Part {
   return parts.flatMap((p, i) => (i ? [sep, ...p] : p))
 }
+
+/** The columns a row's right side takes, with the gap kept before it. */
+const rightWidth = (right: Part[]) => (right.length ? widthOfPart(join(right, { text: '  ' })) + GAP : 0)
 
 /** The parts, less as many from the end as do not fit: the terminal would cut a row in the middle of one. */
 export function fitParts(parts: Part[], width: number, sep: Seg = SEP, keepLast = false): Part[] {
@@ -117,15 +121,19 @@ function branchPart(branch: string, dirty: boolean, issueUrl: string): Part {
   return out.filter(seg => seg.text)
 }
 
-export function identityRow(s: Snapshot): Row {
+export function identityRow(s: Snapshot, columns = Infinity): Row {
   const left: Part[] = []
   if (s.model) left.push(modelTag(s))
   if (s.project) left.push([{ text: printable(s.project), bold: true }])
   if (s.branch) left.push(branchPart(s.branch, s.dirty, s.issueUrl))
-  if (s.title) left.push([{ text: clip(s.title, TITLE_LEN) }])
   const right: Part[] = []
   if (s.elapsedMs !== null) right.push([dim('⏱ '), { text: fmtDuration(s.elapsedMs / 1000, { days: false }) }])
   if (s.cost !== null) right.push([{ text: `$${s.cost.toFixed(2)}` }]) // with cents: a session costs dollars
+  if (s.title) {
+    // the name takes the room the row has left, so a narrow screen cuts it before it drops it
+    const used = (left.length ? widthOfPart(join(left, SEP)) + widthOf(SEP.text) : 0) + rightWidth(right)
+    left.push([{ text: clip(s.title, Math.max(TITLE_MIN, Math.min(TITLE_LEN, columns - used))) }])
+  }
 
   return { left, right }
 }
@@ -139,7 +147,7 @@ const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254',
 const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
-const PILL_CELLS = 8 // a pill's bar: 12.5 % a cell, any use lights one
+const SHADES = ['', '░', '▒', '▓'] // a quarter, a half, three quarters of a cell, in the bar's colour
 type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
 const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
   dark: {
@@ -157,11 +165,14 @@ export function pill(bg: string, inner: Part): Part {
   return [{ text: CAP_L, color: bg }, ...inner.map(seg => ({ ...seg, bg })), { text: CAP_R, color: bg }]
 }
 
-function bar(fraction: number, color: Color, cells = PILL_CELLS): Part {
-  const full = barCells(fraction, cells)
+/** Full cells, then one shaded by quarters in the same colour, then the dim track: every cell is drawn whole, so
+ * nothing is left blank between the fill and the track. */
+function bar(fraction: number, color: Color, cells = BAR_CELLS): Part {
+  const quarters = barQuarters(fraction, cells)
+  const fill = '█'.repeat(Math.floor(quarters / 4)) + SHADES[quarters % 4]
   const out: Part = []
-  if (full) out.push(paint(color, '█'.repeat(full)))
-  if (full < cells) out.push(dim('░'.repeat(cells - full)))
+  if (fill) out.push(paint(color, fill))
+  if (fill.length < cells) out.push(dim('░'.repeat(cells - fill.length)))
 
   return out
 }
@@ -179,11 +190,11 @@ function cachePill(s: Snapshot): Part {
   const left = cache.expiresAt !== undefined ? cache.expiresAt - s.now : null
   if (cache.warm && left !== null && left > 0) {
     const soon = left < 60_000
-    const text = `${ICON.cache}${AFTER_ICON}${fmtDuration(left / 1000)}`
+    const text = `${ICON.cache}${AFTER_ICON}cache ${fmtDuration(left / 1000)} left`
 
     return pill(tint[soon ? 'amber' : 'teal'], [soon ? paint('warning', text) : dim(text)])
   }
-  const cold: Part = [paint('warning', `${ICON.cache}${AFTER_ICON}cold`)]
+  const cold: Part = [paint('warning', `${ICON.cache}${AFTER_ICON}cache cold`)]
   if (cache.recache && cache.recache > 0) cold.push(dim(` · +${fmtTokens(cache.recache)} tok`))
 
   return pill(tint.amber, cold)
@@ -352,15 +363,15 @@ export function totalsRow(s: Snapshot): Row {
 
 /** The rows, most important first, each fitted to `columns`; empty rows left out, at most `maxRows`. */
 export function buildRows(s: Snapshot, columns: number, maxRows: number): Row[] {
-  const rows = [identityRow(s), gaugesRow(s), nowRow(s), workRow(s), totalsRow(s)]
+  const rows = [identityRow(s, columns), gaugesRow(s), nowRow(s), workRow(s), totalsRow(s)]
   const fitted: Row[] = []
   for (const row of rows) {
     const right = row.right?.filter(p => p.length) ?? []
-    const rightWidth = right.length ? widthOfPart(join(right, { text: '  ' })) + GAP : 0
+    const room = columns - rightWidth(right)
     const sep = row.sep ?? SEP
-    let left = fitParts(row.left, columns - rightWidth, sep, row.keepLast)
+    let left = fitParts(row.left, room, sep, row.keepLast)
     let keptRight = right
-    if (left.length && widthOfPart(join(left, sep)) > columns - rightWidth) {
+    if (left.length && widthOfPart(join(left, sep)) > room) {
       keptRight = [] // the right side goes before the first part of the left does
       left = fitParts(row.left, columns, sep, row.keepLast)
     }

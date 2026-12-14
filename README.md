@@ -94,14 +94,15 @@ from the bottom.
 
 ### The five rows
 
-**1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the
-turn, `fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the
-[Issue link](#settings) is set; the session's name, yours from `/rename` or the one Claude gave it. At the right edge,
-how long the session has run and what it has cost.
+**1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the turn,
+`fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the [Issue
+link](#settings) is set; the session's name, yours from `/rename` or the one Claude gave it, up to 42 columns and cut
+shorter when the row has less room. At the right edge, how long the session has run and what it has cost.
 
-**2. Context and limits**, as pills. How full the context window is: a sun, a cloud from 50 % (amber), a storm from
-80 % (red). The 5-hour and weekly usage limits, blue, amber from 70 % and red from 90 %, with when each resets. A bar
-cell is 12.5 %, and any use lights one.
+**2. Context and limits**, as pills. How full the context window is: a sun, a cloud from 50 % (amber), a storm from 80
+% (red). The 5-hour and weekly usage limits, blue, amber from 70 % and red from 90 %, with when each resets. A bar has
+10 cells of 10 %; the cell after the full ones is shaded by quarters in the bar's colour (`░ ▒ ▓`, 2.5 % each), so 1 %
+shows as a light quarter, not a whole cell.
 
 **3. The prompt.** The mark says what the session does: green and turning while Claude works, `◉ needs you` while a
 permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
@@ -112,10 +113,12 @@ costs an hour, and where it ends up when the window resets.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
-Your commits today in this repository and the branch's pull request with its review state. Then the pills: how long
-the prompt cache stays warm (amber in its last minute; once cold, how many tokens the next prompt writes again); the
-agents of the session and what they cost (purple while one runs); the skills it loaded. Last, the todo at work and
-how many are done.
+Your commits today in this repository and the branch's pull request with its review state. Then the pills: `cache 59m
+left`, how long the prompt cache stays warm. A prompt sent before then reads the conversation from the cache, which
+costs a tenth of the input price; after it, the next prompt writes the whole conversation to the cache again, which
+costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache cold ·
++180k tok`, how many tokens the next prompt writes again. Then the agents of the session and what they cost (purple
+while one runs); the skills it loaded. Last, the todo at work and how many are done.
 
 **5. The alarms and the tools.** In yellow, what else went wrong in the prompt (`⚠ hook ✗ Stop`: API errors,
 failing hooks, MCP servers that dropped); then the four tools the session used most, with how many of their calls

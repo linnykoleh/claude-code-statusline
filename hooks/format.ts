@@ -1,7 +1,7 @@
 // How numbers, times and outside text are written on the status line. Pure functions, no `$`.
 
 export const SPINNER = ['◐', '◓', '◑', '◒'] // a mark that turns a quarter a second while something runs
-export const BAR_CELLS = 14 // about 7 % each; 20 did not fit a 17-inch screen
+export const BAR_CELLS = 10 // a pill's bar: 10 % a cell, the cell after the full ones shaded by quarters
 
 // ESC sequences (CSI, OSC to BEL or ST, DCS/SOS/PM/APC, two-byte ones) and C1's CSI, then any other control
 // character or bidi override: text from a transcript, a folder or a branch is shown, never run by the terminal.
@@ -79,11 +79,11 @@ export function clip(text: unknown, room: number): string {
   return `${out.trimEnd()}…`
 }
 
-/** Filled cells of a bar: whole cells only, and any use at all fills one. */
-export function barCells(fraction: number, cells = BAR_CELLS): number {
-  const full = Math.max(0, Math.min(cells, Math.round(fraction * cells)))
+/** A bar's fill in quarters of a cell, 2.5 % each with 10 cells; any use at all fills one quarter. */
+export function barQuarters(fraction: number, cells = BAR_CELLS): number {
+  const quarters = Math.max(0, Math.min(cells * 4, Math.round(fraction * cells * 4)))
 
-  return fraction > 0 && full === 0 ? 1 : full
+  return fraction > 0 && quarters === 0 ? 1 : quarters
 }
 
 /** An MCP tool by its own name: mcp__claude_ai_Jira__jira_search is jira_search. */

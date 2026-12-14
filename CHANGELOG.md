@@ -2,6 +2,14 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.3.0 — 2026-12-14
+
+- **Finer bars for the context and the limits**: 10 cells instead of 8, and the cell after the full ones is shaded by
+  quarters in the bar's colour (`░ ▒ ▓`), so a step is 2.5 % and 1 % no longer looks like 10 %. Every cell is drawn
+  whole: nothing is left blank between the fill and the track.
+- **The session's name** takes up to 42 columns instead of 32, and a narrow row cuts it shorter before it drops it.
+- **The prompt cache pill says what it is**: `cache 59m left`, and `cache cold · +180k tok` once it went cold.
+
 ## 2.2.2 — 2026-12-11
 
 The working version of the status line mod, released to share.

@@ -42,7 +42,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   expect(rows[0]).toEndWith('⏱ 2h 14m  $12.40')
   expect(rows[0]!.length).toBe(160)
   expect(rows[1]).toBe([
-    pillOf(`${CLOUD}${GAP}█████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h'),
+    pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
   ].join(' '))
   expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
   expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ ▸ Add the retry limit (1/2)`)
@@ -53,7 +53,26 @@ test('on 80 columns every row fits, parts going from the end', () => {
   for (const row of lines(SNAP, 80)) expect([...row].length).toBeLessThanOrEqual(80)
   const rows = lines(SNAP, 80)
   expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the skills and the todo went
-  expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}█████░░░ 61%`), pillOf('5h ██░░░░░░ 28% · 2h 45m'), pillOf('7d ███░░░░░ 38% · 3d 4h')].join(' '))
+  expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h')].join(' '))
+})
+
+test('a bar shades the cell after its full ones by quarters: 1 % is a quarter, not a whole cell', () => {
+  const gauges = (percent: number) => lines({ ...SNAP, context: null, limits: [{ label: '5h', percent, resetsAt: null }] }, 160)[1]
+  expect(gauges(1)).toBe(pillOf('5h ░░░░░░░░░░ 1%')) // the first quarter in the bar's colour, the track dim
+  const one = buildRows({ ...SNAP, context: null, limits: [{ label: '5h', percent: 1, resetsAt: null }] }, 160, 5)[1]!.left[0]!
+  expect(one.filter(seg => seg.text.includes('░')).map(seg => [seg.text, seg.color ?? 'dim'])).toEqual([['░', 'suggestion'], ['░░░░░░░░░', 'dim']])
+  expect([5, 10, 61, 99, 100].map(gauges)).toEqual([
+    pillOf('5h ▒░░░░░░░░░ 5%'), pillOf('5h █░░░░░░░░░ 10%'), pillOf('5h ██████░░░░ 61%'),
+    pillOf('5h ██████████ 99%'), pillOf('5h ██████████ 100%'),
+  ])
+})
+
+test('the session name takes up to 42 columns, cut to the room row 1 has left before it goes', () => {
+  const named = { ...SNAP, title: 'Guardrails for observability in the payments API refunds' }
+  expect(lines(named, 200)[0]).toContain(' │ Guardrails for observability in the payme…  ')
+  const narrow = lines(named, 100)[0]!
+  expect(narrow).toBe('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Guardrails for observ…  ⏱ 2h 14m  $12.40')
+  expect(lines(named, 80)[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries*  ') // too little room: it goes
 })
 
 test('a short window keeps the first rows; nothing changed is still +0 −0', () => {
@@ -72,7 +91,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   expect(rows.length).toBe(3)
   expect(rows[0]).toMatch(/^Opus 5\.5 xhigh │ payments-api +⏱ 2h 14m  \$0\.00$/)
   expect(rows[0]!.length).toBe(120)
-  expect(rows.slice(1)).toEqual([pillOf(`${SUN}${GAP}░░░░░░░░ 0%`), '+0 −0'])
+  expect(rows.slice(1)).toEqual([pillOf(`${SUN}${GAP}░░░░░░░░░░ 0%`), '+0 −0'])
 })
 
 test('waiting: idle time on row 3, the prompt cache pill on row 4: how long it stays warm, or what a cold one costs', () => {
@@ -82,9 +101,9 @@ test('waiting: idle time on row 3, the prompt cache pill on row 4: how long it s
   }
   expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ Burn $11/h → ~$56 by 18:00')
   expect(lines({ ...waiting, totals: null }, 200)[4]).toBe('✓ Read ×6 │ ✓ Bash ×5 (1✗) │ ✓ Edit ×2') // no burn rate: the tools alone
-  expect(lines(waiting, 200)[3]).toStartWith(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${CACHE}${GAP}cold · +180k tok`)} │ `)
+  expect(lines(waiting, 200)[3]).toStartWith(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)} │ `)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
-  expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}59m`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ `)
+  expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ `)
   expect(lines(warm, 200)[1]).not.toContain(CACHE) // row 2 is the context and the limits alone
 })
 
@@ -154,8 +173,8 @@ test('the StatusLine hook draws the rows under the prompt from what the engine s
   expect(text).toContain('payments-api')
   expect(text).toContain('⏱ 1m')
   expect(text).toContain('$0.50')
-  expect(text).toContain(pillOf(`${SUN}${GAP}██░░░░░░ 20%`))
-  expect(text).toContain(pillOf('5h █░░░░░░░ 10% · 1h 0m'))
+  expect(text).toContain(pillOf(`${SUN}${GAP}██░░░░░░░░ 20%`))
+  expect(text).toContain(pillOf('5h █░░░░░░░░░ 10% · 1h 0m'))
   expect(text).toContain('+0 −0')
   await ui.unmount()
 })
