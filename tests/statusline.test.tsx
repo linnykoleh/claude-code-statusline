@@ -224,14 +224,20 @@ const todo = (content: string, status: string) => ({ content, status, active: ''
 test('the Session panel: every tool by count with its failures, then the skills by full name, wrapped', () => {
   const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
   expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 }, errors: { Bash: 1 }, skills: ['superpowers:brainstorming', 'cdn-db'] }), 100, 10)))
-    .toEqual(['tools   Read ×6 · Bash ×5 (1✗) · Edit ×2 · Grep ×2', 'skills  superpowers:brainstorming · cdn-db'])
+    .toEqual(['tools   Read ×6 · Bash ×5 (1✗) · Edit ×2 · Grep ×2', `skills  ${L}superpowers:brainstorming${R} ${L}cdn-db${R}`])
   expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 } }), 30, 10)))
     .toEqual(['tools   Read ×6 · Bash ×5', '        Edit ×2 · Grep ×2'])
-  expect(plain(sessionRows(used({ skills: ['cdn-db'] }), 100, 10))).toEqual(['skills  cdn-db'])
+  expect(plain(sessionRows(used({ skills: ['cdn-db'] }), 100, 10))).toEqual([`skills  ${L}cdn-db${R}`])
   expect(plain(sessionRows(used({}), 100, 10))).toEqual(['No tools in this session yet.'])
   expect(plain(sessionRows(used({ counts: { Bash: 1 }, skills: ['plugin:a-skill-whose-name-is-much-longer-than-thirty'] }), 30, 10)))
-    .toEqual(['tools   Bash ×1', 'skills  plugin:a-skill-whose-name-is-much-longer-than-thirty'])
-  expect(plain(sessionRows(used({ counts: { 'evil\x1b[31m': 1 }, skills: ['bad\x1b]0;x\x07'] }), 100, 10))).toEqual(['tools   evil ×1', 'skills  bad']) // no escape reaches the terminal
+    .toEqual(['tools   Bash ×1', `skills  ${L}plugin:a-skill-whose-name-is-much-longer-than-thirty${R}`])
+  expect(plain(sessionRows(used({ counts: { 'evil\x1b[31m': 1 }, skills: ['bad\x1b]0;x\x07'] }), 100, 10))).toEqual(['tools   evil ×1', `skills  ${L}bad${R}`]) // no escape reaches the terminal
+})
+
+test('the Session panel draws each skill as a pill in the tint of the skills pill on row 4, dark or light', () => {
+  const tints = (light: boolean) => sessionRows(used({ skills: ['cdn-db'] }), 100, 10, light)[0]!.left[0]!.filter(seg => seg.text === 'cdn-db').map(seg => seg.bg)
+  expect(tints(false)).toEqual(['#43243a'])
+  expect(tints(true)).toEqual(['#fbe1ef'])
 })
 
 test('the Session panel starts with the todo list: done, at work, waiting, one a line, cut to the room', () => {

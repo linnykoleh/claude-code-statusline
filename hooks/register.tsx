@@ -119,7 +119,7 @@ export const register: Register = (on, options) => {
     if (open === 'agents' || open === 'session') {
       let rows: Row[]
       if (open === 'session') {
-        rows = sessionRows(session.main, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)))
+        rows = sessionRows(session.main, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)), light)
       } else {
         await readAgents($)
         const max = Math.max(3, Math.min(10, e.props.maxRows - 4))

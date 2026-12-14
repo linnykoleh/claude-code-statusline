@@ -2,6 +2,11 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.5.1 — 2026-12-14
+
+- **The skills in the Session panel are pink pills**, in the tint of the book pill on row 4 that counts them, so the
+  colour says which is which. They follow the light theme too.
+
 ## 2.5.0 — 2026-12-14
 
 - **Claude's todo list moved into the Session panel**, at its top, a line each: `✓` done, `▸` at work (yellow), `·`

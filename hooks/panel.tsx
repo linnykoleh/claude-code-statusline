@@ -7,6 +7,7 @@ import type { Color } from 'claude-code'
 
 import { fmtElapsed, spark } from './agent-row'
 import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from './format'
+import { pill, tintOf } from './rows'
 import type { Row, Seg } from './rows'
 import type { ProjectTotals, Totals } from './totals'
 import type { Todo } from './transcript'
@@ -143,10 +144,11 @@ const TODO_MARKS: Record<string, Seg> = { completed: { text: '✓ ', color: 'suc
 
 /**
  * The Session panel: what Claude means to do, its todo list, a line each; every tool it used, from the most used, with
- * how many of its calls failed; the skills it loaded by their full names. The tools and skills are wrapped under their
- * label; at most `max` lines, the last saying how many more there are.
+ * how many of its calls failed; the skills it loaded by their full names, each a pill in the tint of the skills pill
+ * under the prompt. The tools and skills are wrapped under their label; at most `max` lines, the last saying how many
+ * more there are.
  */
-export function sessionRows({ todos, counts, errors, skills }: SessionUse, width: number, max: number): Row[] {
+export function sessionRows({ todos, counts, errors, skills }: SessionUse, width: number, max: number, light = false): Row[] {
   const tools = Object.entries(counts)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([name, n]) => {
@@ -158,7 +160,7 @@ export function sessionRows({ todos, counts, errors, skills }: SessionUse, width
   const rows = [
     ...todoRows(todos, width),
     ...section('tools', tools, width),
-    ...section('skills', skills.map(skill => [{ text: printable(skill) }]), width),
+    ...section('skills', skills.map(skill => pill(tintOf('pink', light), [{ text: printable(skill) }])), width, { text: ' ' }),
   ]
   if (!rows.length) return [{ left: [[dim('No tools in this session yet.')]], sep: { text: '' } }]
   if (rows.length <= max) return rows
@@ -179,22 +181,22 @@ function todoRows(todos: readonly Todo[], width: number): Row[] {
     })
 }
 
-/** A list under its label: the items joined by dots and wrapped to the width, the next lines set in under the label. */
-function section(label: string, items: Seg[][], width: number): Row[] {
+/** A list under its label: the items joined by `sep` and wrapped to the width, the next lines set in under the label. */
+function section(label: string, items: Seg[][], width: number, sep: Seg = dim(' · ')): Row[] {
   const room = width - LABEL
   const lines: Seg[][] = []
   let line: Seg[] = []
   let used = 0
   for (const item of items) {
     const itemWidth = widthOf(item.map(seg => seg.text).join(''))
-    if (line.length && used + 3 + itemWidth > room) {
+    if (line.length && used + widthOf(sep.text) + itemWidth > room) {
       lines.push(line)
       line = []
       used = 0
     }
     if (line.length) {
-      line.push(dim(' · '))
-      used += 3
+      line.push(sep)
+      used += widthOf(sep.text)
     }
     line.push(...item)
     used += itemWidth

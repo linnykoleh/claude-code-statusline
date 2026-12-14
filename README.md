@@ -132,7 +132,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 | **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
-| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`); then the skills it loaded, by their full names (`superpowers:brainstorming`) |
+| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`); then the skills it loaded, by their full names (`superpowers:brainstorming`), each a pink pill like the book pill under the prompt that counts them |
 
 ### Agent rows
 

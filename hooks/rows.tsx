@@ -147,7 +147,7 @@ const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can dra
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
 const SHADES = ['', '░', '▒', '▓'] // a quarter, a half, three quarters of a cell, in the bar's colour
-type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
+export type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
 const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
   dark: {
     neutral: '#2a2d36', green: '#1d3325', blue: '#1c2c42', amber: '#3d3218',
@@ -158,6 +158,9 @@ const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
     red: '#fbdde0', purple: '#ebe3fb', pink: '#fbe1ef', teal: '#dcf2f3',
   },
 }
+
+/** A pill's background in the dark or the light theme: the panels above the prompt draw in the same tints. */
+export const tintOf = (kind: Tint, light: boolean) => TINTS[light ? 'light' : 'dark'][kind]
 
 /** A pill: its content on a tinted background between two rounded ends of that tint. */
 export function pill(bg: string, inner: Part): Part {
@@ -212,7 +215,7 @@ function agentsPill(s: Snapshot): Part {
 
 /** The skills the session loaded, by count, as the agents' pill counts the agents: the Session panel names them. */
 function skillsPill(s: Snapshot): Part {
-  return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)]) : []
+  return s.skills ? pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)]) : []
 }
 
 export function gaugesRow(s: Snapshot): Row {
