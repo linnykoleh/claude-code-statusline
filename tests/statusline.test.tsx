@@ -8,9 +8,9 @@ import { agentRows, projectColumns, sessionRows, totalsColumns } from '../hooks/
 import type { AgentEntry } from '../hooks/panel'
 
 const NOW = Date.parse('2026-12-10T12:00:00')
-// a pill's rounded ends, and the icons of context (sun, cloud), cache and agents
+// a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
 const [L, R] = ['\ue0b6', '\ue0b4']
-const [SUN, CLOUD, CACHE, ROBOT] = ['\uf185', '\uf0c2', '\uf254', '🤖']
+const [SUN, CLOUD, CACHE, ROBOT, SKILLS] = ['\uf185', '\uf0c2', '\uf254', '🤖', '\uf02d']
 const pillOf = (text: string) => `${L}${text}${R}`
 const GAP = '  ' // after an icon
 const SNAP: Snapshot = {
@@ -22,7 +22,7 @@ const SNAP: Snapshot = {
   cache: null,
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 },
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
   todos: [{ content: 'Read', status: 'completed', active: '' }, { content: 'Add the retry limit', status: 'in_progress', active: '' }],
   added: 97, removed: 37, files: 2, commitsToday: 3, pr: { number: 128, url: 'https://github.com/o/r/pull/128', state: 'approved', kind: 'pr' },
   totals: {
@@ -44,13 +44,13 @@ test('four rows on a wide screen: identity with time and cost at the edge, pills
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
   ].join(' '))
   expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ▸ Add the retry limit (1/2)`)
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ ▸ Add the retry limit (1/2)`) // the skills by count
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
   for (const row of lines(SNAP, 80)) expect([...row].length).toBeLessThanOrEqual(80)
   const rows = lines(SNAP, 80)
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the todo went
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the skills and the todo went
   expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h')].join(' '))
 })
 
@@ -75,7 +75,7 @@ test('the session name takes up to 42 columns, cut to the room row 1 has left be
 
 test('a short window keeps the first rows; nothing changed is still +0 −0', () => {
   expect(lines(SNAP, 160, 2).length).toBe(2)
-  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null }
+  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: null, pr: null, todos: [], agents: null, skills: 0 }
   expect(lines(quiet, 160)[3]).toBe('+0 −0')
 })
 
@@ -83,7 +83,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
     speed: null, running: [], happened: null, agents: null, todos: [], added: 0, removed: 0,
-    files: 0, commitsToday: null, pr: null, totals: null,
+    files: 0, commitsToday: null, pr: null, totals: null, skills: 0,
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(3)
@@ -100,7 +100,7 @@ test('waiting: idle time on row 3, the prompt cache pill on row 4: how long it s
   expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ Burn $11/h → ~$56 by 18:00')
   expect(lines(waiting, 200)[3]).toStartWith(`+97 −37 in 2 files · 3 commits today · PR #128 approved │ ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)} │ `)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
-  expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ▸ `)
+  expect(lines(warm, 200)[3]).toContain(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)} │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)} │ ▸ `)
   expect(lines(warm, 200)[1]).not.toContain(CACHE) // row 2 is the context and the limits alone
 })
 

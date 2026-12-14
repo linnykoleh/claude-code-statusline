@@ -48,7 +48,7 @@ const SNAP: Snapshot = {
   cache: { warm: true, expiresAt: NOW + 59 * 60_000 },
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 3000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, api: null, hooks: [], mcp: [], skill: '', effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 },
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
   todos: [
     { content: 'Read the retry loop', status: 'completed', active: '' },
     { content: 'Add the retry limit', status: 'in_progress', active: '' },

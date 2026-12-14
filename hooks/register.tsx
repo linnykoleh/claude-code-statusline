@@ -346,6 +346,7 @@ async function snapshot($: $): Promise<Snapshot> {
     running: Object.values(s.running),
     happened: s.now,
     agents: agentsSummary(),
+    skills: s.skills.length,
     todos: s.todos,
     added: change.added,
     removed: change.removed,

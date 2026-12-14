@@ -2,6 +2,11 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.4.1 — 2026-12-14
+
+- **The skills pill is back on row 4**, after the agents', with how many skills the session loaded; the Session panel
+  names them, as the Agents panel names the agents the 🤖 pill counts.
+
 ## 2.4.0 — 2026-12-14
 
 - **A Session button** above the prompt, beside Project, Totals and Agents, opens what Claude did in the session:

@@ -2,7 +2,7 @@
 
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
 and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its tools, the lines changed,
-commits and the pull request, the prompt cache and agents, and the burn rate, in four rows under the prompt; panels
+commits and the pull request, the prompt cache, agents and skills, and the burn rate, in four rows under the prompt; panels
 with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and the tools and
 skills it used.
 
@@ -11,7 +11,7 @@ skills it used.
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache and agents, and the current todo; and the running agents with their token graph, context, cost and time](demo/statusline.png)
+![The status line in a terminal: the Totals panel open above the prompt; under the prompt the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills, and the current todo; and the running agents with their token graph, context, cost and time](demo/statusline.png)
 
 *Made-up data.*
 
@@ -85,7 +85,7 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
 ◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today · PR #128 approved │ (  cache 59m left) │ (🤖 5 · $3.43) │ ▸ Add the retry limit (1/3)
++97 −37 in 2 files · 3 commits today · PR #128 approved │ (  cache 59m left) │ (🤖 5 · $3.43) │ (  2) │ ▸ Add the retry limit (1/3)
 ```
 
 A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first, keeping what
@@ -119,7 +119,8 @@ left`, how long the prompt cache stays warm. A prompt sent before then reads the
 costs a tenth of the input price; after it, the next prompt writes the whole conversation to the cache again, which
 costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache cold ·
 +180k tok`, how many tokens the next prompt writes again. Then the agents of the session and what they cost (purple
-while one runs). Last, the todo at work and how many are done.
+while one runs), and how many skills it loaded (a book); the Agents and Session panels above the prompt name them.
+Last, the todo at work and how many are done.
 
 ### Project, Totals, Agents and Session
 

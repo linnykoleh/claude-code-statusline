@@ -44,6 +44,7 @@ export type Snapshot = {
   running: RunningTool[]
   happened: TurnNow | null
   agents: AgentsSummary | null
+  skills: number // how many skills the session loaded; the Session panel names them
   todos: Todo[]
   added: number
   removed: number
@@ -137,12 +138,12 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 2's gauges; row 4's prompt cache and agents ---
+// --- pills: row 2's gauges; row 4's prompt cache, agents and skills ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
 const CAP_R = '\ue0b4'
-const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254' }
+const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', skills: '\uf02d' }
 const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
@@ -208,6 +209,11 @@ function agentsPill(s: Snapshot): Part {
   if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
 
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
+}
+
+/** The skills the session loaded, by count, as the agents' pill counts the agents: the Session panel names them. */
+function skillsPill(s: Snapshot): Part {
+  return s.skills ? pill(TINTS[s.light ? 'light' : 'dark'].pink, [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)]) : []
 }
 
 export function gaugesRow(s: Snapshot): Row {
@@ -331,7 +337,7 @@ export function workRow(s: Snapshot): Row {
   const pr = prPart(s.pr)
   if (pr.length) work.push(DOT, ...pr)
 
-  return { left: [work, cachePill(s), agentsPill(s), todoPart(s.todos)] }
+  return { left: [work, cachePill(s), agentsPill(s), skillsPill(s), todoPart(s.todos)] }
 }
 
 // --- all rows ---
