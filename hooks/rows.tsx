@@ -52,7 +52,7 @@ export type Snapshot = {
   totals: Totals | null
 }
 
-const SEP: Seg = { text: ' │ ', dim: true }
+export const SEP: Seg = { text: '    ' } // between the parts of a row: air, not a line
 const GAP = 2 // columns kept between the left and the right of row 1
 const TITLE_LEN = 42 // the session's name at most; less when row 1 has less room
 const TITLE_MIN = 16 // below this the name is cut no further: the row's fitting drops it whole
@@ -236,7 +236,7 @@ export function gaugesRow(s: Snapshot): Row {
     if (limit.resetsAt !== null) inner.push(dim(` · ${fmtDuration((limit.resetsAt - s.now) / 1000)}`))
     pills.push(pill(tint[limitTint(p)], inner))
   }
-  return { left: pills, sep: { text: ' ' } }
+  return { left: pills, sep: { text: '  ' } }
 }
 
 // --- row 3: what the session does now ---
@@ -330,20 +330,24 @@ export function tokensRow(s: Snapshot): Row {
 
 // --- all rows ---
 
-/** The rows, most important first, each fitted to `columns`; empty rows left out, at most `maxRows`. */
+/** The rows, most important first, each fitted to `columns`; empty rows left out, at most `maxRows`. A row too long for
+ * its gaps gets them half as wide before it loses a part. */
 export function buildRows(s: Snapshot, columns: number, maxRows: number): Row[] {
   const rows = [identityRow(s, columns), gaugesRow(s), nowRow(s), workRow(s), tokensRow(s)]
   const fitted: Row[] = []
   for (const row of rows) {
     const right = row.right?.filter(p => p.length) ?? []
-    const room = columns - rightWidth(right)
-    const sep = row.sep ?? SEP
-    let left = fitParts(row.left, room, sep, row.keepLast)
+    const wide = row.sep ?? SEP
+    const tight = { ...wide, text: wide.text.slice(wide.text.length / 2) }
+    let room = columns - rightWidth(right)
+    let left = fitParts(row.left, room, tight, row.keepLast)
     let keptRight = right
-    if (left.length && widthOfPart(join(left, sep)) > room) {
+    if (left.length && widthOfPart(join(left, tight)) > room) {
       keptRight = [] // the right side goes before the first part of the left does
-      left = fitParts(row.left, columns, sep, row.keepLast)
+      room = columns
+      left = fitParts(row.left, room, tight, row.keepLast)
     }
+    const sep = widthOfPart(join(left, wide)) <= room ? wide : tight
     if (left.length || keptRight.length) fitted.push({ left, right: keptRight, sep })
   }
 

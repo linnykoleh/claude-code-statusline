@@ -34,33 +34,38 @@ const SNAP: Snapshot = {
 // before anything happened: the same parts, with zeros
 const NO_AGENTS: Snapshot['agents'] = { running: 0, runningTypes: [], done: 0, cost: 0 }
 const NO_TOKENS: Snapshot['tokens'] = [0, 0, 0, 0]
-const NONE_YET = `${pillOf(`${ROBOT} 0 · $0.00`)} │ ${pillOf(`${SKILLS}${GAP}0 · $0.00`)}`
-const NOTHING_SENT = `Tokens 0 (in 0 · out 0 · cache 0) │ ${pillOf(`${CACHE}${GAP}no cache yet`)}`
+const NONE_YET = `${pillOf(`${ROBOT} 0 · $0.00`)}    ${pillOf(`${SKILLS}${GAP}0 · $0.00`)}`
+const NOTHING_SENT = `Tokens 0 (in 0 · out 0 · cache 0)    ${pillOf(`${CACHE}${GAP}no cache yet`)}`
 
 const lines = (s: Snapshot, columns: number, maxRows = 5) => buildRows(s, columns, maxRows).map(r => plainRow(r, columns))
 
 test('five rows on a wide screen: identity with time and cost at the edge, pills, now, work, tokens and cache', () => {
   const rows = lines(SNAP, 160)
   expect(rows.length).toBe(5)
-  expect(rows[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries')
+  expect(rows[0]).toStartWith('Opus 5.5 xhigh    payments-api    ⎇ PAY-512-refund-retries*    Refund retries')
   expect(rows[0]).toEndWith(pillOf('⏱ 2h 14m · $12.40'))
   expect(rows[0]!.length).toBe(160)
   expect(rows[1]).toBe([
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
-  ].join(' '))
-  expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2 · $1.76`)}`) // the skills by count; the todo is in the Session panel
-  expect(rows[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M) │ ${pillOf(`${CACHE}${GAP}cache 58m left`)}`)
+  ].join('  '))
+  expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ◐ Edit refund.py    ◐ Bash    ✗ Bash    Burn $11/h → ~$56 by 18:00')
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today    ${pillOf(`${ROBOT} 5 · $3.43`)}    ${pillOf(`${SKILLS}${GAP}2 · $1.76`)}`) // the skills by count; the todo is in the Session panel
+  expect(rows[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M)    ${pillOf(`${CACHE}${GAP}cache 58m left`)}`)
 })
 
 test('on 80 columns every row fits, parts going from the end', () => {
   for (const row of lines(SNAP, 80)) expect([...row].length).toBeLessThanOrEqual(80)
   const rows = lines(SNAP, 80)
-  expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h')].join(' '))
+  expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h')].join('  '))
   expect(lines(SNAP, 56).slice(3)).toEqual([
-    `+97 −37 in 2 files · 3 commits today │ ${pillOf(`${ROBOT} 5 · $3.43`)}`, // the skills went
+    `+97 −37 in 2 files · 3 commits today    ${pillOf(`${ROBOT} 5 · $3.43`)}`, // the skills went
     'Tokens 1.9M (in 12k · out 210k · cache 1.7M)', // the cache went
   ])
+})
+
+test('a row too long for its gaps gets them half as wide before it loses a part', () => {
+  const [tokens, cache] = ['Tokens 1.9M (in 12k · out 210k · cache 1.7M)', pillOf(`${CACHE}${GAP}cache 58m left`)]
+  expect([67, 66, 65, 64].map(columns => lines(SNAP, columns)[4])).toEqual([`${tokens}    ${cache}`, `${tokens}  ${cache}`, `${tokens}  ${cache}`, tokens])
 })
 
 test('colour: the session time and cost share a grey pill, the cached tokens are teal as the cache pill beside them; both follow the theme', () => {
@@ -87,16 +92,16 @@ test('a bar shades the cell after its full ones by quarters: 1 % is a quarter, n
 
 test('the session name takes up to 42 columns, cut to the room row 1 has left before it goes', () => {
   const named = { ...SNAP, title: 'Guardrails for observability in the payments API refunds' }
-  expect(lines(named, 200)[0]).toContain(' │ Guardrails for observability in the payme…  ')
+  expect(lines(named, 200)[0]).toContain('    Guardrails for observability in the payme…  ')
   const narrow = lines(named, 100)[0]!
-  expect(narrow).toBe(`Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Guardrails for obs…  ${pillOf('⏱ 2h 14m · $12.40')}`)
-  expect(lines(named, 80)[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries*  ') // too little room: it goes
+  expect(narrow).toBe(`Opus 5.5 xhigh    payments-api    ⎇ PAY-512-refund-retries*    Guardrails for…   ${pillOf('⏱ 2h 14m · $12.40')}`)
+  expect(lines(named, 80)[0]).toStartWith('Opus 5.5 xhigh    payments-api    ⎇ PAY-512-refund-retries*  ') // too little room: it goes
 })
 
 test('a short window keeps the first rows; what has not happened yet shows as zero', () => {
   expect(lines(SNAP, 160, 2).length).toBe(2)
   const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: 0, agents: NO_AGENTS, skills: { count: 0, cost: 0 }, tokens: NO_TOKENS, cache: null }
-  expect(lines(quiet, 160).slice(3)).toEqual([`+0 −0 in 0 files · 0 commits today │ ${NONE_YET}`, NOTHING_SENT])
+  expect(lines(quiet, 160).slice(3)).toEqual([`+0 −0 in 0 files · 0 commits today    ${NONE_YET}`, NOTHING_SENT])
 })
 
 test('a new session without totals, transcript or limits still draws who and where', () => {
@@ -107,9 +112,9 @@ test('a new session without totals, transcript or limits still draws who and whe
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(4)
-  expect(rows[0]).toMatch(new RegExp(`^Opus 5\\.5 xhigh │ payments-api +${pillOf('⏱ 2h 14m · \\$0\\.00')}$`))
+  expect(rows[0]).toMatch(new RegExp(`^Opus 5\\.5 xhigh    payments-api +${pillOf('⏱ 2h 14m · \\$0\\.00')}$`))
   expect(rows[0]!.length).toBe(120)
-  expect(rows.slice(1)).toEqual([pillOf(`${SUN}${GAP}░░░░░░░░░░ 0%`), `+0 −0 in 0 files │ ${NONE_YET}`, NOTHING_SENT]) // no repository: no commits to count
+  expect(rows.slice(1)).toEqual([pillOf(`${SUN}${GAP}░░░░░░░░░░ 0%`), `+0 −0 in 0 files    ${NONE_YET}`, NOTHING_SENT]) // no repository: no commits to count
 })
 
 test('waiting: idle time on row 3, the prompt cache pill after the tokens on row 5: how long it stays warm, or what a cold one costs', () => {
@@ -117,25 +122,25 @@ test('waiting: idle time on row 3, the prompt cache pill after the tokens on row
     ...SNAP, activity: 'waiting', running: [], turn: { n: 12, start: NOW - 120_000, busy: false, end: NOW - 60_000, took: 52_000 },
     cache: { warm: false, recache: 180_000 }, happened: null,
   }
-  expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s │ idle 1m │ Burn $11/h → ~$56 by 18:00')
-  expect(lines(waiting, 200)[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M) │ ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)}`)
+  expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s    idle 1m    Burn $11/h → ~$56 by 18:00')
+  expect(lines(waiting, 200)[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M)    ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)}`)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
-  expect(lines(warm, 200)[4]).toEndWith(` │ ${pillOf(`${CACHE}${GAP}cache 59m left`)}`)
+  expect(lines(warm, 200)[4]).toEndWith(`    ${pillOf(`${CACHE}${GAP}cache 59m left`)}`)
   expect(lines(warm, 200).slice(0, 4).join('')).not.toContain(CACHE) // on row 5 alone
 })
 
 test('the effort: the session level, and the level of a turn in yellow only where it is known to differ', () => {
   const head = (effort: string, turnEffort: string) => lines({ ...SNAP, effort, turnEffort }, 160)[0]!
-  expect(head('xhigh', '')).toStartWith('Opus 5.5 xhigh │')
-  expect(head('xhigh', 'xhigh')).toStartWith('Opus 5.5 xhigh │')
-  expect(head('xhigh', 'max')).toStartWith('Opus 5.5 max·turn │')
-  expect(head('', 'xhigh')).toStartWith('Opus 5.5 xhigh │') // the session's level not known yet: no ·turn
-  expect(head('', '')).toStartWith('Opus 5.5 │')
+  expect(head('xhigh', '')).toStartWith('Opus 5.5 xhigh    ')
+  expect(head('xhigh', 'xhigh')).toStartWith('Opus 5.5 xhigh    ')
+  expect(head('xhigh', 'max')).toStartWith('Opus 5.5 max·turn    ')
+  expect(head('', 'xhigh')).toStartWith('Opus 5.5 xhigh    ') // the session's level not known yet: no ·turn
+  expect(head('', '')).toStartWith('Opus 5.5    ')
 })
 
 test('row 3: the prompt, its tools and the burn rate, which stays whole when it is narrow', () => {
-  expect(lines(SNAP, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
-  expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ Burn $11/h → ~$56 by 18:00') // the tools went
+  expect(lines(SNAP, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ◐ Edit refund.py    ◐ Bash    ✗ Bash    Burn $11/h → ~$56 by 18:00')
+  expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s  Burn $11/h → ~$56 by 18:00') // the tools went
   expect(lines(SNAP, 30)[2]).toBe('Burn $11/h → ~$56 by 18:00')
 })
 
@@ -188,7 +193,7 @@ test('the StatusLine hook draws the rows under the prompt from what the engine s
   expect(text).toContain('$0.50')
   expect(text).toContain(pillOf(`${SUN}${GAP}██░░░░░░░░ 20%`))
   expect(text).toContain(pillOf('5h █░░░░░░░░░ 10% · 1h 0m'))
-  expect(text).toContain(`+0 −0 in 0 files │ ${NONE_YET}`)
+  expect(text).toContain(`+0 −0 in 0 files    ${NONE_YET}`)
   expect(text).toContain('Tokens 0 (in 0 · out 0 · cache 0)')
   await ui.unmount()
 })

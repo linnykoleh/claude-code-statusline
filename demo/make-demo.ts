@@ -20,7 +20,7 @@ import { promisify } from 'node:util'
 import { agentRowBody } from '../hooks/agent-row'
 import { agentRows, columnWidth, projectColumns, sessionRows, totalsColumns } from '../hooks/panel'
 import type { AgentEntry, Column } from '../hooks/panel'
-import { buildRows } from '../hooks/rows'
+import { SEP, buildRows } from '../hooks/rows'
 import type { Row, Seg, Snapshot } from '../hooks/rows'
 import type { RunningTool } from '../hooks/transcript'
 
@@ -203,7 +203,7 @@ function seg(s: Seg): string {
 function row(r: Row): string {
   const join = (parts: Seg[][], sep: Seg) => parts.flatMap((p, i) => (i ? [sep, ...p] : p)).map(seg).join('')
 
-  return line(join(r.left, r.sep ?? { text: ' │ ', dim: true }), r.right?.length ? join(r.right, { text: '  ' }) : '')
+  return line(join(r.left, r.sep ?? SEP), r.right?.length ? join(r.right, { text: '  ' }) : '')
 }
 
 /** The agent rows' text: their own SGR styles, as the terminal draws them. */

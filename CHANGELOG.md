@@ -2,6 +2,11 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.10.0 — 2026-12-16
+
+- **More air under the prompt**: the parts of a row stand apart by wider gaps, without the `│` between them, and so do
+  the pills of row 2. A row too long for the window gets gaps half as wide before it loses a part.
+
 ## 2.9.0 — 2026-12-16
 
 - **The session's time and cost share a grey pill** at the right edge of row 1: `⏱ 2h 14m · $12.40`.

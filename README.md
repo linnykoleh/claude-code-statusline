@@ -82,16 +82,16 @@ setting is now the mod's **Issue link** option: see [Settings](#settings).
 The picture above, row by row. Claude works on the twelfth prompt of a session in `payments-api`:
 
 ```
-Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                       (⏱ 2h 14m · $12.40)
-(  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
-◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today │ (🤖 5 · $3.43) │ (  2 · $1.76)
-Tokens 1.9M (in 12k · out 210k · cache 1.7M) │ (  cache 59m left)
+Opus 5.5 xhigh    payments-api    ⎇ PAY-512-refund-retries*    Refund retries                    (⏱ 2h 14m · $12.40)
+(  █████░░░ 61%)  (5h ██░░░░░░ 28% · 2h 45m)  (7d ███░░░░░ 38% · 3d 4h)
+◐ #12 1m 14s · $0.42 · 42 tok/s    ◐ Edit refund.py    ◐ Bash    ✗ Bash    Burn $11/h → ~$56 by 17:05
++97 −37 in 2 files · 3 commits today    (🤖 5 · $3.43)    (  2 · $1.76)
+Tokens 1.9M (in 12k · out 210k · cache 1.7M)    (  cache 59m left)
 ```
 
-What has not happened yet shows as zero, such as `🤖 0 · $0.00` before the first agent. A narrow terminal drops the
-parts at the end of a row first, keeping what matters most (the time and cost of row 1, the burn rate of row 3); a
-short window drops rows from the bottom.
+What has not happened yet shows as zero, such as `🤖 0 · $0.00` before the first agent. A narrow terminal halves
+the gaps between the parts, then drops the parts at the end of a row first, keeping what matters most (the time and cost
+of row 1, the burn rate of row 3); a short window drops rows from the bottom.
 
 ### The five rows
 
