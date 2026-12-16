@@ -16,10 +16,11 @@ import type { AgentEntry } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
 import type { AgentsSummary, Activity, Limit, Row, Snapshot } from './rows'
 import {
-  branchStatus, changedFiles, countCommits, paths, projectChanges, repoTop, scanTotals, syncSession,
+  branchStatus, changedFiles, countCommits, loadPrices, paths, projectChanges, repoTop, scanTotals, syncSession,
 } from './sources'
 import type { Paths, SessionData } from './sources'
-import type { Totals } from './totals'
+import { skillCosts, skillsCost } from './totals'
+import type { Prices, Totals } from './totals'
 import { newState, speed } from './transcript'
 import type { OpenPanel } from '../types'
 
@@ -52,6 +53,7 @@ let top: string | null = null
 let branch = { branch: '', dirty: false }
 let change = { added: 0, removed: 0, files: 0 }
 let commitsToday: number | null = null
+let prices: Prices = {}
 let totals: Totals | null = null
 let totalsResets: number | null = null // the end of the 5-hour window the totals were counted with
 let projectCommits: number | null = null
@@ -118,7 +120,7 @@ export const register: Register = (on, options) => {
     if (open === 'agents' || open === 'session') {
       let rows: Row[]
       if (open === 'session') {
-        rows = sessionRows(session.main, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)), light)
+        rows = sessionRows({ ...session.main, skills: skillCosts(session.main.skills, prices) }, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)), light)
       } else {
         await readAgents($)
         const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
@@ -229,7 +231,8 @@ async function readTotals($: $): Promise<void> {
   const now = await $.clock.now()
   readLimits((await $.session.usage()).rateLimits) // the burn rate's window is the 5-hour limit's: know it first
   const resets = fiveHourResets()
-  totals = await scanTotals($, where, now, resets)
+  prices = await loadPrices($, where, now)
+  totals = await scanTotals($, where, prices, now, resets)
   totalsResets = resets
 }
 
@@ -343,7 +346,7 @@ async function snapshot($: $): Promise<Snapshot> {
     running: Object.values(s.running),
     happened: s.now,
     agents: agentsSummary(),
-    skills: s.skills.length,
+    skills: { count: Object.keys(s.skills).length, cost: skillsCost(s.skills, prices) },
     added: change.added,
     removed: change.removed,
     files: change.files,

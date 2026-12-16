@@ -9,7 +9,7 @@ import { fmtElapsed, spark } from './agent-row'
 import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from './format'
 import { pill, tintOf } from './rows'
 import type { Row, Seg } from './rows'
-import type { ProjectTotals, Totals } from './totals'
+import type { ProjectTotals, SkillCost, Totals } from './totals'
 import type { Alarms, Todo } from './transcript'
 
 export type Column = { label: string; value: string; detail: string }
@@ -139,7 +139,7 @@ export type SessionUse = {
   alarms: Alarms
   counts: Record<string, number>
   errors: Record<string, number>
-  skills: readonly string[]
+  skills: readonly SkillCost[]
 }
 
 const TODO_MARKS: Record<string, Seg> = { completed: { text: '✓ ', color: 'success' }, in_progress: { text: '▸ ', color: 'warning' } }
@@ -147,8 +147,8 @@ const TODO_MARKS: Record<string, Seg> = { completed: { text: '✓ ', color: 'suc
 /**
  * The Session panel: what Claude means to do, its todo list, a line each; what went wrong in the session: API errors,
  * failing hooks, MCP servers that dropped; every tool it used, from the most used, with
- * how many of its calls failed; the skills it loaded by their full names, each a pill in the tint of the skills pill
- * under the prompt. The Skill tool is not counted among the tools while the skills line names what it loaded, unless
+ * how many of its calls failed; the skills it used by their full names, with what the work under each cost, each a pill
+ * in the tint of the skills pill under the prompt. The Skill tool is not counted among the tools while the skills line names what it loaded, unless
  * one of its calls failed. The tools and skills are wrapped under their label; at most `max` lines, the last saying
  * how many more there are.
  */
@@ -166,7 +166,7 @@ export function sessionRows({ todos, alarms, counts, errors, skills }: SessionUs
     ...todoRows(todos, width),
     ...section('alarms', alarmItems(alarms), width),
     ...section('tools', tools, width),
-    ...section('skills', skills.map(skill => pill(tintOf('pink', light), [{ text: printable(skill) }])), width, { text: ' ' }),
+    ...section('skills', skills.map(({ name, cost }) => pill(tintOf('pink', light), [{ text: printable(name) }, ...(cost === null ? [] : [dim(` · ${fmtUsd(cost)}`)])])), width, { text: ' ' }),
   ]
   if (!rows.length) return [{ left: [[dim('No tools in this session yet.')]], sep: { text: '' } }]
   if (rows.length <= max) return rows

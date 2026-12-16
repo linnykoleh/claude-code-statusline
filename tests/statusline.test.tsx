@@ -22,7 +22,7 @@ const SNAP: Snapshot = {
   cache: { warm: true, expiresAt: NOW + 58 * 60_000 }, tokens: [12_000, 210_000, 300_000, 1_400_000],
   running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, skill: '', effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: 2,
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: { count: 2, cost: 1.76 },
   added: 97, removed: 37, files: 2, commitsToday: 3,
   totals: {
     generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 5e8, cost: 745 },
@@ -34,7 +34,7 @@ const SNAP: Snapshot = {
 // before anything happened: the same parts, with zeros
 const NO_AGENTS: Snapshot['agents'] = { running: 0, runningTypes: [], done: 0, cost: 0 }
 const NO_TOKENS: Snapshot['tokens'] = [0, 0, 0, 0]
-const NONE_YET = `${pillOf(`${ROBOT} 0 · $0.00`)} │ ${pillOf(`${SKILLS}${GAP}0`)}`
+const NONE_YET = `${pillOf(`${ROBOT} 0 · $0.00`)} │ ${pillOf(`${SKILLS}${GAP}0 · $0.00`)}`
 const NOTHING_SENT = `Tokens 0 (in 0 · out 0 · cache 0) │ ${pillOf(`${CACHE}${GAP}no cache yet`)}`
 
 const lines = (s: Snapshot, columns: number, maxRows = 5) => buildRows(s, columns, maxRows).map(r => plainRow(r, columns))
@@ -49,7 +49,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
   ].join(' '))
   expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 18:00')
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2`)}`) // the skills by count; the todo is in the Session panel
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today │ ${pillOf(`${ROBOT} 5 · $3.43`)} │ ${pillOf(`${SKILLS}${GAP}2 · $1.76`)}`) // the skills by count; the todo is in the Session panel
   expect(rows[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M) │ ${pillOf(`${CACHE}${GAP}cache 58m left`)}`)
 })
 
@@ -84,7 +84,7 @@ test('the session name takes up to 42 columns, cut to the room row 1 has left be
 
 test('a short window keeps the first rows; what has not happened yet shows as zero', () => {
   expect(lines(SNAP, 160, 2).length).toBe(2)
-  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: 0, agents: NO_AGENTS, skills: 0, tokens: NO_TOKENS, cache: null }
+  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: 0, agents: NO_AGENTS, skills: { count: 0, cost: 0 }, tokens: NO_TOKENS, cache: null }
   expect(lines(quiet, 160).slice(3)).toEqual([`+0 −0 in 0 files · 0 commits today │ ${NONE_YET}`, NOTHING_SENT])
 })
 
@@ -92,7 +92,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
     speed: null, running: [], happened: null, agents: NO_AGENTS, added: 0, removed: 0,
-    files: 0, commitsToday: null, totals: null, skills: 0, cache: null, tokens: NO_TOKENS,
+    files: 0, commitsToday: null, totals: null, skills: { count: 0, cost: 0 }, cache: null, tokens: NO_TOKENS,
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(4)
@@ -226,27 +226,37 @@ test('the Project, Totals, Agents and Session buttons above the prompt open thei
 const used = (more: Partial<Parameters<typeof sessionRows>[0]>) => ({
   todos: [], counts: {}, errors: {}, skills: [], alarms: { api: {}, hooks: {}, mcp: [] }, ...more,
 })
+const named = (...names: string[]) => names.map(name => ({ name, cost: null }))
 const todo = (content: string, status: string) => ({ content, status, active: '' })
 
 test('the Session panel: every tool by count with its failures, then the skills by full name, wrapped', () => {
   const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
-  expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 }, errors: { Bash: 1 }, skills: ['superpowers:brainstorming', 'cdn-db'] }), 100, 10)))
+  expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 }, errors: { Bash: 1 }, skills: named('superpowers:brainstorming', 'cdn-db') }), 100, 10)))
     .toEqual(['tools   Read ×6 · Bash ×5 (1✗) · Edit ×2 · Grep ×2', `skills  ${L}superpowers:brainstorming${R} ${L}cdn-db${R}`])
   expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 } }), 30, 10)))
     .toEqual(['tools   Read ×6 · Bash ×5', '        Edit ×2 · Grep ×2'])
-  expect(plain(sessionRows(used({ skills: ['cdn-db'] }), 100, 10))).toEqual([`skills  ${L}cdn-db${R}`])
+  expect(plain(sessionRows(used({ skills: named('cdn-db') }), 100, 10))).toEqual([`skills  ${L}cdn-db${R}`])
   expect(plain(sessionRows(used({}), 100, 10))).toEqual(['No tools in this session yet.'])
-  expect(plain(sessionRows(used({ counts: { Bash: 1 }, skills: ['plugin:a-skill-whose-name-is-much-longer-than-thirty'] }), 30, 10)))
+  expect(plain(sessionRows(used({ counts: { Bash: 1 }, skills: named('plugin:a-skill-whose-name-is-much-longer-than-thirty') }), 30, 10)))
     .toEqual(['tools   Bash ×1', `skills  ${L}plugin:a-skill-whose-name-is-much-longer-than-thirty${R}`])
-  expect(plain(sessionRows(used({ counts: { 'evil\x1b[31m': 1 }, skills: ['bad\x1b]0;x\x07'] }), 100, 10))).toEqual(['tools   evil ×1', `skills  ${L}bad${R}`]) // no escape reaches the terminal
+  expect(plain(sessionRows(used({ counts: { 'evil\x1b[31m': 1 }, skills: named('bad\x1b]0;x\x07') }), 100, 10))).toEqual(['tools   evil ×1', `skills  ${L}bad${R}`]) // no escape reaches the terminal
+})
+
+test('the Session panel says what the work under each skill cost, where it is known', () => {
+  const rows = sessionRows(used({ skills: [{ name: 'superpowers:brainstorming', cost: 1.01 }, { name: 'cdn-db', cost: null }] }), 100, 10)
+  expect(rows.map(r => plainRow(r, 100))).toEqual([`skills  ${L}superpowers:brainstorming · $1.01${R} ${L}cdn-db${R}`])
+})
+
+test('the skills pill is the count alone while the prices are not known', () => {
+  expect(lines({ ...SNAP, skills: { count: 2, cost: null } }, 160)[3]).toEndWith(pillOf(`${SKILLS}${GAP}2`))
 })
 
 test('the Session panel leaves the Skill tool out of the tools when the skills line names them, unless a call failed', () => {
   const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
   const counts = { Bash: 7, Skill: 3, Write: 2, Read: 1 }
-  expect(plain(sessionRows(used({ counts, skills: ['a', 'b', 'c'] }), 100, 10)))
+  expect(plain(sessionRows(used({ counts, skills: named('a', 'b', 'c') }), 100, 10)))
     .toEqual(['tools   Bash ×7 · Write ×2 · Read ×1', `skills  ${L}a${R} ${L}b${R} ${L}c${R}`])
-  expect(plain(sessionRows(used({ counts, errors: { Skill: 1 }, skills: ['a', 'b'] }), 100, 10)))
+  expect(plain(sessionRows(used({ counts, errors: { Skill: 1 }, skills: named('a', 'b') }), 100, 10)))
     .toEqual(['tools   Bash ×7 · Skill ×3 (1✗) · Write ×2 · Read ×1', `skills  ${L}a${R} ${L}b${R}`]) // the failure would be lost
   expect(plain(sessionRows(used({ counts }), 100, 10))).toEqual(['tools   Bash ×7 · Skill ×3 · Write ×2 · Read ×1']) // no names to show
 })
@@ -263,7 +273,7 @@ test('the Session panel lists what went wrong in the session after the todo list
 })
 
 test('the Session panel draws each skill as a pill in the tint of the skills pill on row 4, dark or light', () => {
-  const tints = (light: boolean) => sessionRows(used({ skills: ['cdn-db'] }), 100, 10, light)[0]!.left[0]!.filter(seg => seg.text === 'cdn-db').map(seg => seg.bg)
+  const tints = (light: boolean) => sessionRows(used({ skills: named('cdn-db') }), 100, 10, light)[0]!.left[0]!.filter(seg => seg.text === 'cdn-db').map(seg => seg.bg)
   expect(tints(false)).toEqual(['#43243a'])
   expect(tints(true)).toEqual(['#fbe1ef'])
 })
@@ -281,7 +291,7 @@ test('the Session panel starts with the todo list: done, at work, waiting, one a
   expect(rows.slice(0, 2).map(r => r.left[0]![1]!.color)).toEqual(['success', 'warning']) // ✓ green, ▸ yellow
   expect(plain(sessionRows(used({ todos: [todo('Add the retry limit and a test for three failures', 'in_progress')] }), 30, 10)))
     .toEqual(['todo    ▸ Add the retry limit…'])
-  expect(plain(sessionRows(used({ counts: { A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 }, skills: ['s'] }), 20, 2)))
+  expect(plain(sessionRows(used({ counts: { A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 }, skills: named('s') }), 20, 2)))
     .toEqual(['tools   A ×1 · B ×1', '+3 more']) // cut to the room, and says so
 })
 

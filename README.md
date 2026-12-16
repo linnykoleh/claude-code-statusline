@@ -85,7 +85,7 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
 ◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today │ (🤖 5 · $3.43) │ (  2)
++97 −37 in 2 files · 3 commits today │ (🤖 5 · $3.43) │ (  2 · $1.76)
 Tokens 1.9M (in 12k · out 210k · cache 1.7M) │ (  cache 59m left)
 ```
 
@@ -116,8 +116,10 @@ servers that dropped) is in the Session panel.
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
 Your commits today in this repository. Then the pills: the agents of the session and what they cost (purple while one
-runs), and how many skills it loaded (a book); the Agents and Session panels above the prompt name them. Claude's todo
-list is in the Session panel.
+runs), and the skills it used and what the work under them cost (a book); the Agents and Session panels above the prompt
+name them. A skill's cost is that of the answers Claude Code marks as written under it, at API prices: part of the
+session's cost, not on top of it. What an agent does under a skill is in the agents' cost. Claude's todo list is in the
+Session panel.
 
 **5. The tokens and the cache.** The tokens the session used, without its agents': `in`, the input that did not go
 through the prompt cache, `out`, what Claude wrote, and `cache`, what was written to the cache and read from it. Then
@@ -136,7 +138,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 | **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
-| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it loaded, by their full names (`superpowers:brainstorming`), each a pink pill like the book pill under the prompt that counts them |
+| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it used, by their full names, with what the work under each cost (`superpowers:brainstorming · $1.12`; no sum where no answer is marked with the skill), each a pink pill like the book pill under the prompt that counts them |
 
 ### Agent rows
 

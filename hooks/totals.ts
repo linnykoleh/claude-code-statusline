@@ -3,10 +3,10 @@
 // Pure: the caller reads the files and runs git.
 
 import { dayOf, parseTs } from './format'
-import { tokensOf } from './transcript'
+import { addTokens, tokensOf } from './transcript'
+import type { Tokens } from './transcript'
 
 export const KINDS = ['input', 'output', 'cache_write', 'cache_write_1h', 'cache_read'] as const
-export type Tokens = Record<string, number[]> // model -> counts in KINDS order
 export type Price = Partial<Record<(typeof KINDS)[number], number>>
 export type Prices = Record<string, Price>
 export type FileUsage = {
@@ -43,11 +43,6 @@ const BLOCK = 5 * HOUR // Claude usage limits reset in 5-hour windows
 export const RECENT_MS = DAY
 export const LOOKBACK_MS = 30 * DAY // projects and repos you worked in this recently
 
-export function addTokens(into: Tokens, model: string, counts: readonly number[]): void {
-  const mine = (into[model] ??= [0, 0, 0, 0, 0])
-  counts.forEach((v, i) => (mine[i] = (mine[i] ?? 0) + v))
-}
-
 export function totalTokens(tokens: Tokens): number {
   return Object.values(tokens).reduce((n, counts) => n + counts.reduce((a, b) => a + b, 0), 0)
 }
@@ -70,6 +65,21 @@ export function costOf(tokens: Tokens, prices: Prices): number | null {
   }
 
   return total
+}
+
+export type SkillCost = { name: string; cost: number | null }
+
+/** What the work under each skill cost; null where no response is marked with it, or a model has no known price. */
+export function skillCosts(skills: Record<string, Tokens>, prices: Prices): SkillCost[] {
+  return Object.entries(skills).map(([name, tokens]) => ({ name, cost: Object.keys(tokens).length ? costOf(tokens, prices) : null }))
+}
+
+/** What the work under all the skills cost: zero before the first. */
+export function skillsCost(skills: Record<string, Tokens>, prices: Prices): number | null {
+  const all: Tokens = {}
+  for (const tokens of Object.values(skills)) for (const [model, counts] of Object.entries(tokens)) addTokens(all, model, counts)
+
+  return costOf(all, prices)
 }
 
 /** Usage of one transcript, from its lines. */

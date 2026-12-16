@@ -35,6 +35,7 @@ const SCALE = 2 // the GIF's pixels a CSS pixel: sharp on a Retina screen, where
 const PROMPT = 'add a retry limit to refunds'
 const SENT = 1.5 // when the prompt is sent
 const TOKENS: Snapshot['tokens'] = [12_000, 210_000, 300_000, 1_400_000] // the session's: input, output, cache written, cache read
+const SKILLS = [{ name: 'superpowers:brainstorming', cost: 1.12 }, { name: 'superpowers:writing-plans', cost: 0.64 }]
 
 type Panel = 'project' | 'totals' | 'agents' | 'session' | null
 const PANELS: [number, Panel][] = [[5, 'project'], [8, 'totals'], [11, 'agents'], [14, 'session'], [17, null]]
@@ -154,7 +155,7 @@ function snapshot(t: number, mine: AgentEntry[]): Snapshot {
       running: running.length, runningTypes: Object.entries(types), done: all.length - running.length,
       cost: all.reduce((sum, a) => sum + (a.cost ?? 0), 0),
     },
-    skills: 2,
+    skills: { count: SKILLS.length, cost: SKILLS.reduce((sum, s) => sum + s.cost, 0) },
     added: t >= 16 ? 109 : 97, removed: t >= 16 ? 40 : 37, files: 2, commitsToday: 3,
     totals: {
       generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 532e6, cost: 745 },
@@ -181,7 +182,7 @@ function sessionUse(t: number, mine: AgentEntry[]) {
       TodoWrite: 3, Skill: 2,
     },
     errors: { Bash: 1 + after(10) },
-    skills: ['superpowers:brainstorming', 'superpowers:writing-plans'],
+    skills: SKILLS,
   }
 }
 

@@ -44,7 +44,7 @@ export type Snapshot = {
   running: RunningTool[]
   happened: TurnNow | null
   agents: AgentsSummary
-  skills: number // how many skills the session loaded; the Session panel names them
+  skills: { count: number; cost: number | null } // the skills the session used; the Session panel names them
   added: number
   removed: number
   files: number
@@ -210,9 +210,12 @@ function agentsPill(s: Snapshot): Part {
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
 }
 
-/** The skills the session loaded, by count, zero before the first, as the agents' pill counts the agents: the Session panel names them. */
+/** The skills the session used: how many there are and what the work under them cost, zeros before the first, as the
+ * agents' pill says of the agents; the Session panel names them. */
 function skillsPill(s: Snapshot): Part {
-  return pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)])
+  const { count, cost } = s.skills
+
+  return pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${count}${cost === null ? '' : ` · ${fmtUsd(cost)}`}`)])
 }
 
 export function gaugesRow(s: Snapshot): Row {

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { barQuarters, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
-import { burnRate, costOf, mondayOf, parseFile, summarize } from '../hooks/totals'
+import { burnRate, costOf, mondayOf, parseFile, skillCosts, skillsCost, summarize } from '../hooks/totals'
 import type { FileUsage, Prices } from '../hooks/totals'
 import { applyLine, lineDiff, newState, speed, wholeLines } from '../hooks/transcript'
 
@@ -124,6 +124,28 @@ test('a response logged twice counts once, by its local day', () => {
   expect(Object.keys(usage.days).sort()).toEqual(['2026-12-09', '2026-12-10'])
   expect(near(costOf(usage.days['2026-12-10']!, PRICES), 0.05)).toBe(true)
   expect(usage.recent.length).toBe(1)
+})
+
+test('the work under each skill is priced from the responses Claude Code marks with it', () => {
+  const s = newState()
+  const model = 'claude-opus-5-5'
+  const reply = (id: string, output: number, more: Record<string, unknown> = {}, content: unknown[] = []) =>
+    applyLine(s, line({ type: 'assistant', timestamp: '2026-12-10T10:00:00Z', requestId: id, ...more, message: { id, model, usage: { output_tokens: output }, content } }), SID)
+  const load = (skill: string) => [{ type: 'tool_use', id: `t-${skill}`, name: 'Skill', input: { skill } }]
+  expect(skillsCost(s.skills, PRICES)).toBe(0) // none yet
+  reply('a', 1000, {}, load('tools:docs')) // the response that loads a skill is not yet its work
+  reply('b', 2000, { attributionSkill: 'docs' }) // the same skill, named without its plugin
+  reply('b', 2000, { attributionSkill: 'docs' }) // one response logged twice
+  reply('c', 1000, { attributionSkill: 'insights' }) // typed as /insights: no Skill call
+  reply('d', 1000, {}, load('cdn-db')) // loaded, and no response marked with it
+  reply('e', 5000) // no skill at work
+  const costs = skillCosts(s.skills, PRICES)
+  expect(costs.map(c => c.name)).toEqual(['tools:docs', 'insights', 'cdn-db'])
+  expect(near(costs[0]!.cost, 0.1)).toBe(true)
+  expect(near(costs[1]!.cost, 0.05)).toBe(true)
+  expect(costs[2]!.cost).toBeNull()
+  expect(near(skillsCost(s.skills, PRICES), 0.15)).toBe(true)
+  expect(skillsCost(s.skills, {})).toBeNull() // the prices are not known
 })
 
 test('totals: today, the average of earlier days, the week from Monday and each project', () => {

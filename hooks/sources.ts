@@ -311,8 +311,7 @@ async function allTranscripts($: $, projects: string): Promise<{ rel: string; si
 }
 
 /** Reads the transcripts that changed since the cache, and sums them up. */
-export async function scanTotals($: $, p: Paths, now: number, limitResets: number | null): Promise<Totals> {
-  const prices = await loadPrices($, p, now)
+export async function scanTotals($: $, p: Paths, prices: Prices, now: number, limitResets: number | null): Promise<Totals> {
   const cached = (await readJson<{ version: number; files: Record<string, CacheEntry> }>($, `${p.cache}/transcripts.json`))
   const old = cached?.version === CACHE_VERSION ? cached.files : {}
   const entries: Record<string, CacheEntry> = {}

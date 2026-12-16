@@ -5,6 +5,7 @@
 import { parseTs } from './format'
 
 export type Lines = [number, number] // added, removed
+export type Tokens = Record<string, number[]> // model -> counts in the order of tokensOf
 export type RunningTool = { name: string; target: string; start: number | null; file?: string; lines?: Lines }
 export type Todo = { content: string; status: string; active: string }
 export type Turn = { n: number; start: number; busy: boolean; end: number | null; took: number | null } // ms
@@ -33,7 +34,7 @@ export type SessionState = {
   turn: Turn | null
   files: Record<string, Lines>
   mcpOk: string[]
-  skills: string[] // the skills the session loaded, each once
+  skills: Record<string, Tokens> // the skills the session used, and the tokens of the responses Claude Code marks with each
   alarms: Alarms
   now: TurnNow
 }
@@ -56,7 +57,7 @@ export function newTurnNow(): TurnNow {
 export function newState(): SessionState {
   return {
     offset: 0, running: {}, counts: {}, errors: {}, todos: [], taskIds: {}, creating: {}, title: '', aiTitle: '',
-    tokens: [0, 0, 0, 0], seen: [], prevTs: null, last: null, turn: null, files: {}, mcpOk: [], skills: [],
+    tokens: [0, 0, 0, 0], seen: [], prevTs: null, last: null, turn: null, files: {}, mcpOk: [], skills: {},
     alarms: { api: {}, hooks: {}, mcp: [] }, now: newTurnNow(),
   }
 }
@@ -134,6 +135,20 @@ export function tokensOf(usage: Rec): [number, number, number, number, number] {
   ]
 }
 
+export function addTokens(into: Tokens, model: string, counts: readonly number[]): void {
+  const mine = (into[model] ??= [0, 0, 0, 0, 0])
+  counts.forEach((v, i) => (mine[i] = (mine[i] ?? 0) + v))
+}
+
+/** What the session keeps of a skill, from its first use. Claude Code may name one skill with its plugin
+ * (`tools:docs`) where it is loaded and without it (`docs`) where a response is marked with it: both are one. */
+function skillOf(state: SessionState, name: string): Tokens {
+  const bare = (n: string) => n.slice(n.lastIndexOf(':') + 1)
+  const known = Object.keys(state.skills).find(k => k === name || ((k === bare(k) || name === bare(name)) && bare(k) === bare(name)))
+
+  return (state.skills[known ?? name] ??= {})
+}
+
 function assistant(state: SessionState, rec: Rec): void {
   const msg = rec.message ?? {}
   const usage = msg.usage
@@ -141,9 +156,11 @@ function assistant(state: SessionState, rec: Rec): void {
   if (usage && typeof usage === 'object') {
     if (!state.seen.includes(key)) {
       state.seen = [...state.seen, key].slice(-SEEN_KEEP)
-      const [i, o, w, w1h, r] = tokensOf(usage)
+      const counts = tokensOf(usage)
+      const [i, o, w, w1h, r] = counts
       const t = state.tokens
       state.tokens = [t[0] + i, t[1] + o, t[2] + w + w1h, t[3] + r]
+      if (str(rec.attributionSkill)) addTokens(skillOf(state, rec.attributionSkill), str(msg.model), counts)
     }
     timed(state, key, parseTs(rec.timestamp), Number(usage.output_tokens) || 0)
   }
@@ -205,7 +222,7 @@ function toolUse(state: SessionState, block: Rec, ts: number | null): void {
     state.running[id] = tool
     if (name === 'Skill' && typeof inp.skill === 'string') {
       state.now.skill = inp.skill
-      if (!state.skills.includes(inp.skill)) state.skills.push(inp.skill)
+      if (inp.skill) skillOf(state, inp.skill)
     }
   }
 }

@@ -2,6 +2,13 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.8.0 — 2026-12-16
+
+- **The skills show what they cost**: the book pill on row 4 reads `2 · $1.76`, and each skill in the Session panel has
+  its own sum, `superpowers:brainstorming · $1.12`. It is the cost of the answers Claude Code marks as written under the
+  skill, at API prices, part of the session's cost and not on top of it.
+- **A skill you start yourself**, as `/insights`, is counted too, not only those Claude loads.
+
 ## 2.7.0 — 2026-12-16
 
 - **The session's tokens are back under the prompt**, on a fifth row: `Tokens 1.9M (in 12k · out 210k · cache 1.7M)`,
