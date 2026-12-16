@@ -82,7 +82,7 @@ setting is now the mod's **Issue link** option: see [Settings](#settings).
 The picture above, row by row. Claude works on the twelfth prompt of a session in `payments-api`:
 
 ```
-Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
+Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                       (⏱ 2h 14m · $12.40)
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
 ◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
 +97 −37 in 2 files · 3 commits today │ (🤖 5 · $3.43) │ (  2 · $1.76)
@@ -98,7 +98,8 @@ short window drops rows from the bottom.
 **1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the turn,
 `fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the [Issue
 link](#settings) is set; the session's name, yours from `/rename` or the one Claude gave it, up to 42 columns and cut
-shorter when the row has less room. At the right edge, how long the session has run and what it has cost.
+shorter when the row has less room. At the right edge, in a grey pill, how long the session has run and what it has
+cost.
 
 **2. Context and limits**, as pills. How full the context window is: a sun, a cloud from 50 % (amber), a storm from 80
 % (red). The 5-hour and weekly usage limits, blue, amber from 70 % and red from 90 %, with when each resets. A bar has
@@ -122,11 +123,12 @@ session's cost, not on top of it. What an agent does under a skill is in the age
 Session panel.
 
 **5. The tokens and the cache.** The tokens the session used, without its agents': `in`, the input that did not go
-through the prompt cache, `out`, what Claude wrote, and `cache`, what was written to the cache and read from it. Then
-`cache 59m left`: how long the prompt cache stays warm. A prompt sent before then reads the conversation from the cache,
-which costs a tenth of the input price; after it, the next prompt writes the whole conversation to the cache again,
-which costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache
-cold · +180k tok`, how many tokens the next prompt writes again; before the session's first answer, `no cache yet`.
+through the prompt cache, `out`, what Claude wrote, and `cache`, what was written to the cache and read from it, in the
+colour of the prompt cache's pill. Then `cache 59m left`: how long the prompt cache stays warm. A prompt sent before
+then reads the conversation from the cache, which costs a tenth of the input price; after it, the next prompt writes the
+whole conversation to the cache again, which costs more and counts more against the limits. The pill is amber in its
+last minute; once cold it reads `cache cold · +180k tok`, how many tokens the next prompt writes again; before the
+session's first answer, `no cache yet`.
 
 ### Project, Totals, Agents and Session
 

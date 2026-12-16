@@ -43,7 +43,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   const rows = lines(SNAP, 160)
   expect(rows.length).toBe(5)
   expect(rows[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries')
-  expect(rows[0]).toEndWith('⏱ 2h 14m  $12.40')
+  expect(rows[0]).toEndWith(pillOf('⏱ 2h 14m · $12.40'))
   expect(rows[0]!.length).toBe(160)
   expect(rows[1]).toBe([
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
@@ -63,6 +63,17 @@ test('on 80 columns every row fits, parts going from the end', () => {
   ])
 })
 
+test('colour: the session time and cost share a grey pill, the cached tokens are teal as the cache pill beside them; both follow the theme', () => {
+  const colours = (light: boolean) => {
+    const rows = buildRows({ ...SNAP, light }, 160, 5)
+    const find = (row: Row, text: string) => [...row.left, ...(row.right ?? [])].flat().find(seg => seg.text === text)
+
+    return [find(rows[0]!, '2h 14m')?.bg, find(rows[0]!, '$12.40')?.bg, find(rows[4]!, '1.7M')?.color]
+  }
+  expect(colours(false)).toEqual(['#2a2d36', '#2a2d36', '#6fb7ba'])
+  expect(colours(true)).toEqual(['#e8eaf0', '#e8eaf0', '#2b7a7e'])
+})
+
 test('a bar shades the cell after its full ones by quarters: 1 % is a quarter, not a whole cell', () => {
   const gauges = (percent: number) => lines({ ...SNAP, context: null, limits: [{ label: '5h', percent, resetsAt: null }] }, 160)[1]
   expect(gauges(1)).toBe(pillOf('5h ░░░░░░░░░░ 1%')) // the first quarter in the bar's colour, the track dim
@@ -78,7 +89,7 @@ test('the session name takes up to 42 columns, cut to the room row 1 has left be
   const named = { ...SNAP, title: 'Guardrails for observability in the payments API refunds' }
   expect(lines(named, 200)[0]).toContain(' │ Guardrails for observability in the payme…  ')
   const narrow = lines(named, 100)[0]!
-  expect(narrow).toBe('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Guardrails for observ…  ⏱ 2h 14m  $12.40')
+  expect(narrow).toBe(`Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Guardrails for obs…  ${pillOf('⏱ 2h 14m · $12.40')}`)
   expect(lines(named, 80)[0]).toStartWith('Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries*  ') // too little room: it goes
 })
 
@@ -96,7 +107,7 @@ test('a new session without totals, transcript or limits still draws who and whe
   }
   const rows = lines(fresh, 120)
   expect(rows.length).toBe(4)
-  expect(rows[0]).toMatch(/^Opus 5\.5 xhigh │ payments-api +⏱ 2h 14m  \$0\.00$/)
+  expect(rows[0]).toMatch(new RegExp(`^Opus 5\\.5 xhigh │ payments-api +${pillOf('⏱ 2h 14m · \\$0\\.00')}$`))
   expect(rows[0]!.length).toBe(120)
   expect(rows.slice(1)).toEqual([pillOf(`${SUN}${GAP}░░░░░░░░░░ 0%`), `+0 −0 in 0 files │ ${NONE_YET}`, NOTHING_SENT]) // no repository: no commits to count
 })

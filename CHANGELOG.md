@@ -2,6 +2,12 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.9.0 — 2026-12-16
+
+- **The session's time and cost share a grey pill** at the right edge of row 1: `⏱ 2h 14m · $12.40`.
+- **The cached tokens on row 5 are teal**, the colour of the prompt cache's pill beside them. Both follow the light
+  theme.
+
 ## 2.8.0 — 2026-12-16
 
 - **The skills show what they cost**: the book pill on row 4 reads `2 · $1.76`, and each skill in the Session panel has

@@ -122,9 +122,11 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   if (s.model) left.push(modelTag(s))
   if (s.project) left.push([{ text: printable(s.project), bold: true }])
   if (s.branch) left.push(branchPart(s.branch, s.dirty, s.issueUrl))
-  const right: Part[] = []
-  if (s.elapsedMs !== null) right.push([dim('⏱ '), { text: fmtDuration(s.elapsedMs / 1000, { days: false }) }])
-  if (s.cost !== null) right.push([{ text: `$${s.cost.toFixed(2)}` }]) // with cents: a session costs dollars
+  // how long the session has run and what it cost, in one quiet pill
+  const spent: Part[] = []
+  if (s.elapsedMs !== null) spent.push([dim('⏱ '), { text: fmtDuration(s.elapsedMs / 1000, { days: false }) }])
+  if (s.cost !== null) spent.push([{ text: `$${s.cost.toFixed(2)}` }]) // with cents: a session costs dollars
+  const right = spent.length ? [pill(tintOf('neutral', s.light), join(spent, dim(' · ')))] : []
   if (s.title) {
     // the name takes the room the row has left, so a narrow screen cuts it before it drops it
     const used = (left.length ? widthOfPart(join(left, SEP)) + widthOf(SEP.text) : 0) + rightWidth(right)
@@ -134,7 +136,7 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 2's gauges; row 4's agents and skills; row 5's prompt cache ---
+// --- pills: row 1's time and cost; row 2's gauges; row 4's agents and skills; row 5's prompt cache ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
@@ -158,6 +160,8 @@ const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
 
 /** A pill's background in the dark or the light theme: the panels above the prompt draw in the same tints. */
 export const tintOf = (kind: Tint, light: boolean) => TINTS[light ? 'light' : 'dark'][kind]
+
+const TEAL_INK = { dark: '#6fb7ba', light: '#2b7a7e' } // the cache pill's hue as text, bright enough without the tint behind it
 
 /** A pill: its content on a tinted background between two rounded ends of that tint. */
 export function pill(bg: string, inner: Part): Part {
@@ -307,11 +311,17 @@ export function workRow(s: Snapshot): Row {
 
 // --- row 5: the tokens and the prompt cache ---
 
-/** The tokens the session used: the input sent past the cache, the output, and the cache, written and read. */
+/** The tokens the session used: the input sent past the cache, the output, and the cache, written and read, in the hue
+ * of the prompt cache's pill beside them. */
 function tokensPart(s: Snapshot): Part {
   const [given, out, written, read] = s.tokens
 
-  return [{ text: 'Tokens ' }, dim(`${fmtTokens(given + out + written + read)} (in ${fmtTokens(given)} · out ${fmtTokens(out)} · cache ${fmtTokens(written + read)})`)]
+  return [
+    { text: 'Tokens ' },
+    dim(`${fmtTokens(given + out + written + read)} (in ${fmtTokens(given)} · out ${fmtTokens(out)} · cache `),
+    paint(TEAL_INK[s.light ? 'light' : 'dark'], fmtTokens(written + read)),
+    dim(')'),
+  ]
 }
 
 export function tokensRow(s: Snapshot): Row {
