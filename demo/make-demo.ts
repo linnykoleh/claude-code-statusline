@@ -34,6 +34,7 @@ const LINES = 22 // the window's height in lines; what is taller scrolls off the
 const SCALE = 2 // the GIF's pixels a CSS pixel: sharp on a Retina screen, where the README shows it at about 900 px
 const PROMPT = 'add a retry limit to refunds'
 const SENT = 1.5 // when the prompt is sent
+const TOKENS: Snapshot['tokens'] = [12_000, 210_000, 300_000, 1_400_000] // the session's: input, output, cache written, cache read
 
 type Panel = 'project' | 'totals' | 'agents' | 'session' | null
 const PANELS: [number, Panel][] = [[5, 'project'], [8, 'totals'], [11, 'agents'], [14, 'session'], [17, null]]
@@ -95,7 +96,7 @@ const TRANSCRIPT_BEFORE = [
   '  <span class="dim">⎿  Edited refund.py (+12 −3)</span>',
   '  <span class="dim">⎿  Ran pytest tests/refunds: 14 passed</span>',
   '',
-  '⏺ Done. PR #128 has the change, and it is approved.',
+  '⏺ Done. The change is committed, and the tests pass.',
 ]
 const TRANSCRIPT_AFTER = [
   '',
@@ -146,6 +147,7 @@ function snapshot(t: number, mine: AgentEntry[]): Snapshot {
       : { n: 11, start: NOW - 3 * 60_000, busy: false, end: NOW - 40_000, took: 2 * 60_000 + 20_000 },
     promptCost: sent ? turnCost : 0.42, speed: 42,
     cache: { warm: true, expiresAt: (sent ? now : NOW) + 59 * 60_000 + 30_000 },
+    tokens: TOKENS,
     running: MAIN_TOOLS.filter(([from, to]) => t >= from && t < to).map(([from, , tool]) => ({ ...tool, start: NOW + from * 1000 })),
     happened: { failed: t >= 10 ? { name: 'Bash', target: '' } : null, denied: {}, skill: '', effort: '' },
     agents: {
@@ -154,7 +156,6 @@ function snapshot(t: number, mine: AgentEntry[]): Snapshot {
     },
     skills: 2,
     added: t >= 16 ? 109 : 97, removed: t >= 16 ? 40 : 37, files: 2, commitsToday: 3,
-    pr: { number: 128, url: '', state: 'approved', kind: 'pr' },
     totals: {
       generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 532e6, cost: 745 },
       last6m: { tokens: 3e9, cost: 4200 }, week: { tokens: 61e6, cost: 85 },
@@ -244,7 +245,7 @@ function band(open: Panel, t: number, s: Snapshot, mine: AgentEntry[]): string {
     const project = { tokens: 180e6, cost: 612, sessions: 41, worked: 63 * 3600, since: '2026-03-02', cwd: '' }
     out.push(panel(projectColumns('payments-api', project, 214, s.commitsToday), columnWidth(bodyColumns)))
   } else if (open === 'totals') {
-    out.push(panel(totalsColumns(s.totals, { cost: s.cost, tokens: [12_000, 210_000, 300_000, 1_400_000] }), columnWidth(bodyColumns)))
+    out.push(panel(totalsColumns(s.totals, { cost: s.cost, tokens: TOKENS }), columnWidth(bodyColumns)))
   } else if (open === 'agents') {
     out.push(...agentRows([...mine, ...EARLIER], s.now, s.frame, bodyColumns, 10).map(row))
   } else if (open === 'session') {

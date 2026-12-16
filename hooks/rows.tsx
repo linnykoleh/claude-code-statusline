@@ -1,4 +1,4 @@
-// The four rows of the status line, built from a snapshot of the session as segments (text, colour, link), fitted to
+// The five rows of the status line, built from a snapshot of the session as segments (text, colour, link), fitted to
 // the width, then drawn with the surface's Box, Text and Link. Numbers are as dim as their labels; colour is for
 // state and identity, in Claude Code's own theme colours so the line follows the person's theme.
 
@@ -8,7 +8,7 @@ import {
   BAR_CELLS, SPINNER, barQuarters, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
 } from './format'
 import type { Totals } from './totals'
-import type { RunningTool, Turn, TurnNow } from './transcript'
+import type { RunningTool, SessionState, Turn, TurnNow } from './transcript'
 
 export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
 export type Part = Seg[]
@@ -16,7 +16,6 @@ export type Row = { left: Part[]; right?: Part[]; sep?: Seg; keepLast?: number }
 
 export type Activity = 'working' | 'needs you' | 'waiting' | ''
 export type Limit = { label: string; percent: number; resetsAt: number | null } // ms
-export type Pr = { number: number; url: string; state: string; kind: 'pr' | 'mr' }
 export type AgentsSummary = { running: number; runningTypes: [string, number][]; done: number; cost: number | null }
 export type Snapshot = {
   now: number
@@ -41,20 +40,19 @@ export type Snapshot = {
   promptCost: number | null
   speed: number | null
   cache: { warm: boolean; expiresAt?: number; recache?: number } | null
+  tokens: SessionState['tokens']
   running: RunningTool[]
   happened: TurnNow | null
-  agents: AgentsSummary | null
+  agents: AgentsSummary
   skills: number // how many skills the session loaded; the Session panel names them
   added: number
   removed: number
   files: number
   commitsToday: number | null
-  pr: Pr | null
   totals: Totals | null
 }
 
 const SEP: Seg = { text: ' │ ', dim: true }
-const DOT: Seg = { text: ' · ', dim: true }
 const GAP = 2 // columns kept between the left and the right of row 1
 const TITLE_LEN = 42 // the session's name at most; less when row 1 has less room
 const TITLE_MIN = 16 // below this the name is cut no further: the row's fitting drops it whole
@@ -65,7 +63,6 @@ const DENIALS: Record<string, string> = {
   'user-rejected': 'rejected',
   'permission-rule': 'blocked by rule',
 }
-const REVIEW: Record<string, Color> = { approved: 'success', changes_requested: 'error' }
 
 const dim = (text: string): Seg => ({ text, dim: true })
 const paint = (color: Color, text: string, more: Partial<Seg> = {}): Seg => ({ text, color, ...more })
@@ -137,7 +134,7 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 2's gauges; row 4's prompt cache, agents and skills ---
+// --- pills: row 2's gauges; row 4's agents and skills; row 5's prompt cache ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
@@ -184,11 +181,12 @@ const contextTint = (p: number): Tint => (p < 50 ? 'green' : p < 80 ? 'amber' : 
 const limitColor = (p: number): Color => (p < 70 ? 'suggestion' : p < 90 ? 'warning' : 'error')
 const limitTint = (p: number): Tint => (p < 70 ? 'blue' : p < 90 ? 'amber' : 'red')
 
-/** The prompt cache: how long it stays warm, or what the next prompt writes again once it went cold. */
+/** The prompt cache: how long it stays warm, or what the next prompt writes again once it went cold. Claude Code knows
+ * none before the session's first response. */
 function cachePill(s: Snapshot): Part {
   const tint = TINTS[s.light ? 'light' : 'dark']
   const cache = s.cache
-  if (!cache) return []
+  if (!cache) return pill(tint.neutral, [dim(`${ICON.cache}${AFTER_ICON}no cache yet`)])
   const left = cache.expiresAt !== undefined ? cache.expiresAt - s.now : null
   if (cache.warm && left !== null && left > 0) {
     const soon = left < 60_000
@@ -202,20 +200,19 @@ function cachePill(s: Snapshot): Part {
   return pill(tint.amber, cold)
 }
 
-/** The subagents: how many there are and what they cost; the tint says whether any runs, the rows under the prompt
- * name them. */
+/** The subagents: how many there are and what they cost, zeros before the first; the tint says whether any runs, the
+ * rows under the prompt name them. */
 function agentsPill(s: Snapshot): Part {
   const a = s.agents
-  if (!a || a.running + a.done === 0) return []
   const inner: Part = [{ text: `${ROBOT} ` }, dim(`${a.running + a.done}`)]
   if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
 
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
 }
 
-/** The skills the session loaded, by count, as the agents' pill counts the agents: the Session panel names them. */
+/** The skills the session loaded, by count, zero before the first, as the agents' pill counts the agents: the Session panel names them. */
 function skillsPill(s: Snapshot): Part {
-  return s.skills ? pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)]) : []
+  return pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${s.skills}`)])
 }
 
 export function gaugesRow(s: Snapshot): Row {
@@ -297,31 +294,32 @@ function burnPart(s: Snapshot): Part {
 
 // --- row 4: the work ---
 
-function prPart(pr: Pr | null): Part {
-  if (!pr) return []
-  const label = pr.kind === 'mr' ? `MR !${pr.number}` : `PR #${pr.number}`
-  const href = /^https?:\/\//.test(pr.url) ? { href: printable(pr.url) } : {}
-  const out: Part = [paint('suggestion', label, href)]
-  if (pr.state) out.push(paint(REVIEW[pr.state] ?? 'inactive', ` ${printable(pr.state.replace(/_/g, ' '))}`, REVIEW[pr.state] ? {} : { dim: true }))
-
-  return out
-}
-
 export function workRow(s: Snapshot): Row {
   const work: Part = [paint('success', `+${s.added}`), { text: ' ' }, paint('error', `−${s.removed}`)]
-  if (s.files) work.push(dim(` in ${s.files} file${s.files === 1 ? '' : 's'}`))
+  work.push(dim(` in ${s.files} file${s.files === 1 ? '' : 's'}`))
   if (s.commitsToday !== null) work.push(dim(` · ${s.commitsToday} commit${s.commitsToday === 1 ? '' : 's'} today`))
-  const pr = prPart(s.pr)
-  if (pr.length) work.push(DOT, ...pr)
 
-  return { left: [work, cachePill(s), agentsPill(s), skillsPill(s)] }
+  return { left: [work, agentsPill(s), skillsPill(s)] }
+}
+
+// --- row 5: the tokens and the prompt cache ---
+
+/** The tokens the session used: the input sent past the cache, the output, and the cache, written and read. */
+function tokensPart(s: Snapshot): Part {
+  const [given, out, written, read] = s.tokens
+
+  return [{ text: 'Tokens ' }, dim(`${fmtTokens(given + out + written + read)} (in ${fmtTokens(given)} · out ${fmtTokens(out)} · cache ${fmtTokens(written + read)})`)]
+}
+
+export function tokensRow(s: Snapshot): Row {
+  return { left: [tokensPart(s), cachePill(s)] }
 }
 
 // --- all rows ---
 
 /** The rows, most important first, each fitted to `columns`; empty rows left out, at most `maxRows`. */
 export function buildRows(s: Snapshot, columns: number, maxRows: number): Row[] {
-  const rows = [identityRow(s, columns), gaugesRow(s), nowRow(s), workRow(s)]
+  const rows = [identityRow(s, columns), gaugesRow(s), nowRow(s), workRow(s), tokensRow(s)]
   const fitted: Row[] = []
   for (const row of rows) {
     const right = row.right?.filter(p => p.length) ?? []

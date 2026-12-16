@@ -2,16 +2,16 @@
 
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
 and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its tools, the lines changed,
-commits and the pull request, the prompt cache, agents and skills, and the burn rate, in four rows under the prompt; panels
-with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and its todo list,
-tools and skills.
+commits, agents and skills, the burn rate, the session's tokens and the prompt cache, in five rows under the prompt;
+panels with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and its todo
+list, tools and skills.
 
 [![Version](https://img.shields.io/github/v/release/linnykoleh/claude-code-statusline?label=version&color=blue)](https://github.com/linnykoleh/claude-code-statusline/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal, animated: a prompt is sent and three agents start under it one by one, their token graphs, context, cost and time growing, one of them ending; above the prompt the Project, Totals, Agents and Session panels open in turn; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, the pull request, pills for the prompt cache, agents and skills](demo/statusline.gif)
+![The status line in a terminal, animated: a prompt is sent and three agents start under it one by one, their token graphs, context, cost and time growing, one of them ending; above the prompt the Project, Totals, Agents and Session panels open in turn; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, pills for the agents and skills; the session's tokens, in, out and cache, and a pill for the prompt cache](demo/statusline.gif)
 
 *Made-up data.*
 
@@ -22,7 +22,7 @@ tools and skills.
 ## Contents
 
 - [Install](#install) · [Update](#update) · [From the Python command (0.x)](#from-the-python-command-0x)
-- [Reading the status line](#reading-the-status-line): the four rows, the panels, the agent rows, colours
+- [Reading the status line](#reading-the-status-line): the five rows, the panels, the agent rows, colours
 - [Settings](#settings) · [Commands](#commands) · [How it works](#how-it-works)
 - [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting) · [Development](#development) ·
   [Changelog](CHANGELOG.md)
@@ -48,8 +48,8 @@ claude plugin install statusline --marketplace linnykoleh/claude-code-statusline
   in early access and may change between releases.
 - **A [Nerd Font](https://www.nerdfonts.com/) in the terminal** (MesloLGS NF, JetBrainsMono Nerd Font, …) for the
   pills' round ends and icons. Without one they show as boxes.
-- **git** for the branch, the lines changed and the commits; **gh**, signed in, for the pull request; **curl** for
-  the price table. Each is optional: what it gives is left out without it.
+- **git** for the branch, the lines changed and the commits; **curl** for the price table. Each is optional: what it
+  gives is left out without it.
 
 The mod draws the whole status line. A `statusLine` command in your settings is hidden under it and still runs:
 remove it to save that.
@@ -85,14 +85,15 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 Opus 5.5 xhigh │ payments-api │ ⎇ PAY-512-refund-retries* │ Refund retries                          ⏱ 2h 14m  $12.40
 (  █████░░░ 61%) (5h ██░░░░░░ 28% · 2h 45m) (7d ███░░░░░ 38% · 3d 4h)
 ◐ #12 1m 14s · $0.42 · 42 tok/s │ ◐ Edit refund.py │ ◐ Bash │ ✗ Bash │ Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today · PR #128 approved │ (  cache 59m left) │ (🤖 5 · $3.43) │ (  2)
++97 −37 in 2 files · 3 commits today │ (🤖 5 · $3.43) │ (  2)
+Tokens 1.9M (in 12k · out 210k · cache 1.7M) │ (  cache 59m left)
 ```
 
-A row with nothing to say is left out. A narrow terminal drops the parts at the end of a row first, keeping what
-matters most (the time and cost of row 1, the burn rate of row 3); a short window drops rows
-from the bottom.
+What has not happened yet shows as zero, such as `🤖 0 · $0.00` before the first agent. A narrow terminal drops the
+parts at the end of a row first, keeping what matters most (the time and cost of row 1, the burn rate of row 3); a
+short window drops rows from the bottom.
 
-### The four rows
+### The five rows
 
 **1. The session.** The model and its effort (`max·turn` in yellow when a skill or ultrathink raised it for the turn,
 `fast` in fast mode); the project; the branch, with `*` when it has changes and its issue key a link when the [Issue
@@ -114,13 +115,16 @@ servers that dropped) is in the Session panel.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
-Your commits today in this repository and the branch's pull request with its review state. Then the pills: `cache 59m
-left`, how long the prompt cache stays warm. A prompt sent before then reads the conversation from the cache, which
-costs a tenth of the input price; after it, the next prompt writes the whole conversation to the cache again, which
-costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache cold ·
-+180k tok`, how many tokens the next prompt writes again. Then the agents of the session and what they cost (purple
-while one runs), and how many skills it loaded (a book); the Agents and Session panels above the prompt name them.
-Claude's todo list is in the Session panel.
+Your commits today in this repository. Then the pills: the agents of the session and what they cost (purple while one
+runs), and how many skills it loaded (a book); the Agents and Session panels above the prompt name them. Claude's todo
+list is in the Session panel.
+
+**5. The tokens and the cache.** The tokens the session used, without its agents': `in`, the input that did not go
+through the prompt cache, `out`, what Claude wrote, and `cache`, what was written to the cache and read from it. Then
+`cache 59m left`: how long the prompt cache stays warm. A prompt sent before then reads the conversation from the cache,
+which costs a tenth of the input price; after it, the next prompt writes the whole conversation to the cache again,
+which costs more and counts more against the limits. The pill is amber in its last minute; once cold it reads `cache
+cold · +180k tok`, how many tokens the next prompt writes again; before the session's first answer, `no cache yet`.
 
 ### Project, Totals, Agents and Session
 
@@ -171,7 +175,7 @@ echo '{"issueUrl":"https://example.atlassian.net/browse/{key}"}' | claude plugin
 
 | Command | Does |
 |---|---|
-| `/totals` | prints the four rows and the totals of the session, today, this week, 30 days, 6 months and this project in the transcript, where you can copy them |
+| `/totals` | prints the five rows and the totals of today, this week, 30 days, 6 months and this project in the transcript, where you can copy them |
 
 ## How it works
 
@@ -183,7 +187,7 @@ echo '{"issueUrl":"https://example.atlassian.net/browse/{key}"}' | claude plugin
   can take a minute, and the totals show once it is done. Costs are counted as
   [ccusage](https://github.com/ryoppippi/ccusage) counts them.
 - **From git**, run with the programs a repository's own config can name turned off (an fsmonitor, filters, gpg, a
-  bare repository planted in a download), and **gh** for the pull request, likewise.
+  bare repository planted in a download).
 - **Prices** come from [LiteLLM's public price table](https://github.com/BerriAI/litellm), the one ccusage uses,
   downloaded with curl once a week. Costs are what the tokens would cost on the API: an estimate, not your bill.
 
@@ -211,10 +215,10 @@ rm -rf ~/.cache/claude-code-statusline-mod
 .claude-plugin/   plugin.json (the mod and its option), marketplace.json, icon.png
 hooks/            the hooks module
   register.tsx      the hooks, and the timers that keep the numbers fresh
-  rows.tsx          the four rows
+  rows.tsx          the five rows
   panel.tsx         the Project, Totals, Agents and Session panels
   agent-row.ts      the agent rows under the prompt
-  sources.ts        reading transcripts, git, gh and the price table through Claude Code
+  sources.ts        reading transcripts, git and the price table through Claude Code
   transcript.ts     what a session does, from its transcript
   totals.ts         the totals of all sessions
   format.ts         numbers, times and outside text

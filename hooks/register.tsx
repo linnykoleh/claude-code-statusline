@@ -1,9 +1,10 @@
-// The status line as a Claude Code mod: four rows under the prompt (identity, gauges, what runs now, the work), the
-// Project, Totals, Agents and Session panels above it, the rows of the agent list, and /totals.
+// The status line as a Claude Code mod: five rows under the prompt (identity, gauges, what runs now, the work, the
+// tokens and prompt cache), the Project, Totals, Agents and Session panels above it, the rows of the agent list, and
+// /totals.
 //
 // The render hook only reads what timers keep up to date, so drawing never waits on git, a transcript or the network:
 // every second the session's transcript is read from where it stopped and the line redrawn; every few seconds git
-// and the agents; every minute the pull request and the commits; every five minutes all transcripts are summed up.
+// and the agents; every minute the commits; every five minutes all transcripts are summed up.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
@@ -13,10 +14,9 @@ import { dayOf, firstLine, fmtDuration, fmtTokens, fmtUsd, parseTs } from './for
 import { agentRows, columnWidth, drawPanel, projectColumns, sessionRows, totalsColumns } from './panel'
 import type { AgentEntry } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
-import type { AgentsSummary, Activity, Limit, Pr, Row, Snapshot } from './rows'
+import type { AgentsSummary, Activity, Limit, Row, Snapshot } from './rows'
 import {
-  branchStatus, changedFiles, countCommits, paths, projectChanges, pullRequest, repoTop, scanTotals,
-  syncSession,
+  branchStatus, changedFiles, countCommits, paths, projectChanges, repoTop, scanTotals, syncSession,
 } from './sources'
 import type { Paths, SessionData } from './sources'
 import type { Totals } from './totals'
@@ -52,7 +52,6 @@ let top: string | null = null
 let branch = { branch: '', dirty: false }
 let change = { added: 0, removed: 0, files: 0 }
 let commitsToday: number | null = null
-let pr: Pr | null = null
 let totals: Totals | null = null
 let totalsResets: number | null = null // the end of the 5-hour window the totals were counted with
 let projectCommits: number | null = null
@@ -215,7 +214,6 @@ async function readGit($: $): Promise<void> {
 async function readSlow($: $): Promise<void> {
   if (!top) {
     commitsToday = projectCommits = null
-    pr = null
 
     return
   }
@@ -224,7 +222,6 @@ async function readSlow($: $): Promise<void> {
   commitsToday = (await countCommits($, [top], midnight)).commits
   const since = totals?.projects[projectFolder]?.since
   projectCommits = since ? (await countCommits($, [top], new Date(`${since}T00:00:00`))).commits : null
-  pr = await pullRequest($, cwd)
 }
 
 async function readTotals($: $): Promise<void> {
@@ -342,6 +339,7 @@ async function snapshot($: $): Promise<Snapshot> {
           ...(usage.promptCache.recacheTokens !== undefined ? { recache: usage.promptCache.recacheTokens } : {}),
         }
       : null,
+    tokens: s.tokens,
     running: Object.values(s.running),
     happened: s.now,
     agents: agentsSummary(),
@@ -350,7 +348,6 @@ async function snapshot($: $): Promise<Snapshot> {
     removed: change.removed,
     files: change.files,
     commitsToday,
-    pr,
     totals,
   }
 }
@@ -365,8 +362,7 @@ function turnCost(start: number | null, total: number | null): number | null {
   return start !== null && base !== null && base <= total ? total - base : null
 }
 
-function agentsSummary(): AgentsSummary | null {
-  if (!agentsSeen.size) return null
+function agentsSummary(): AgentsSummary {
   const running = [...agentsSeen.values()].filter(a => a.running)
   const types = new Map<string, number>()
   for (const a of running) types.set(a.type, (types.get(a.type) ?? 0) + 1)
@@ -376,7 +372,7 @@ function agentsSummary(): AgentsSummary | null {
     running: running.length,
     runningTypes: [...types.entries()].sort((a, b) => b[1] - a[1]),
     done: agentsSeen.size - running.length,
-    cost: costs.some(c => c !== null) ? costs.reduce<number>((n, c) => n + (c ?? 0), 0) : null,
+    cost: !costs.length || costs.some(c => c !== null) ? costs.reduce<number>((n, c) => n + (c ?? 0), 0) : null,
   }
 }
 
@@ -394,8 +390,7 @@ async function totalsText($: $): Promise<string> {
   const snap = await snapshot($)
   const lines = buildRows(snap, 200, 5).map(row => plainRow(row, 120))
   const t = totals
-  const [given, out, written, read] = session.main.tokens
-  lines.push('', `Session tokens ${fmtTokens(given + out + written + read)} (in ${fmtTokens(given)} · out ${fmtTokens(out)} · cache ${fmtTokens(written + read)})`)
+  lines.push('')
   if (t) {
     const period = (label: string, p: { tokens: number; cost: number | null }) => `${label} ${fmtTokens(p.tokens)} tok · ${fmtUsd(p.cost)}`
     lines.push(period('Today', t.today), period('This week', t.week), period('Last 30 days', t.last30), period('Last 6 months', t.last6m))

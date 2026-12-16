@@ -2,6 +2,16 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.7.0 — 2026-12-16
+
+- **The session's tokens are back under the prompt**, on a fifth row: `Tokens 1.9M (in 12k · out 210k · cache 1.7M)`,
+  the input sent past the cache, the output, and the prompt cache, written and read. The prompt cache pill moved there
+  from row 4, after them.
+- **What has not happened yet shows as zero** instead of being left out: `+0 −0 in 0 files`, `🤖 0 · $0.00`, no skills,
+  `Tokens 0`, and `no cache yet` before the session's first answer.
+- **The pull request is gone** from row 4, and the mod no longer runs `gh`.
+- **`/totals` no longer prints the session's tokens on a line of their own**: they are in the rows it prints.
+
 ## 2.6.0 — 2026-12-14
 
 - **What went wrong moved into the Session panel**, on an `alarms` line after the todo list, and counts over the

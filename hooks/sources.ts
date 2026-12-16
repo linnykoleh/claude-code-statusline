@@ -1,4 +1,4 @@
-// Everything the status line reads from outside the engine's own figures: transcripts, git, gh, the price table and
+// Everything the status line reads from outside the engine's own figures: transcripts, git, the price table and
 // the cache, all through `$`. The render hook never waits on these: timers refresh them into module variables.
 
 import type { EngineInterface } from 'claude-code'
@@ -10,19 +10,8 @@ import type { FileUsage, Prices, Totals } from './totals'
 
 type $ = EngineInterface
 
+// a .git that came with a download must not get the programs its config names run
 const GIT_FLAGS = ['-c', 'core.fsmonitor=', '-c', 'log.showSignature=false', '-c', 'safe.bareRepository=explicit']
-// The same settings for the git that another program runs (gh), through the environment (git 2.31+), which outranks
-// the repository's own config: a .git that came with a download must not get its programs run.
-const GIT_SAFE_ENV: Record<string, string> = {
-  GIT_NO_LAZY_FETCH: '1',
-  GIT_CONFIG_COUNT: '3',
-  GIT_CONFIG_KEY_0: 'core.fsmonitor',
-  GIT_CONFIG_VALUE_0: '',
-  GIT_CONFIG_KEY_1: 'log.showSignature',
-  GIT_CONFIG_VALUE_1: 'false',
-  GIT_CONFIG_KEY_2: 'safe.bareRepository',
-  GIT_CONFIG_VALUE_2: 'explicit',
-}
 const PRICES_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json'
 const PRICES_MAX_AGE = 7 * 24 * 3600_000
 const CACHE_VERSION = 2 // 1 read no transcript over 4 MiB
@@ -237,30 +226,6 @@ function normalize(path: string): string {
   }
 
   return `/${out.join('/')}`
-}
-
-/**
- * The branch's pull request with its review state, from `gh`; null without gh, a PR or a network. gh runs git in the
- * folder: with the safe settings, and not at all where the repository's own config names a filter program.
- */
-export async function pullRequest($: $, cwd: string) {
-  if (await hasOwnFilters($, cwd)) return null
-  try {
-    const r = await $.process.run(['gh', 'pr', 'view', '--json', 'number,url,reviewDecision,state,isDraft'], {
-      cwd,
-      timeoutMs: 8000,
-      env: { ...GIT_SAFE_ENV, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' },
-    })
-    if (r.exitCode !== 0) return null
-    const pr = JSON.parse(r.stdout)
-    if (typeof pr?.number !== 'number') return null
-    const state = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft'
-      : String(pr.reviewDecision ?? '').toLowerCase().replace('review_required', 'pending')
-
-    return { number: pr.number, url: String(pr.url ?? ''), state, kind: 'pr' as const }
-  } catch {
-    return null
-  }
 }
 
 // --- the cache folder ---
