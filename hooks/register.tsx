@@ -21,7 +21,7 @@ import {
   branchStatus, changedFiles, countCommits, loadPrices, paths, projectChanges, repoTop, scanTotals, syncCrew, syncSession,
 } from './sources'
 import type { Paths, SessionData } from './sources'
-import { skillCosts } from './totals'
+import { skillCosts, skillsCost } from './totals'
 import type { Prices, Totals } from './totals'
 import { newState, speed, toolsAtWork } from './transcript'
 import type { OpenPanel } from '../types'
@@ -354,6 +354,7 @@ async function snapshot($: $): Promise<Snapshot> {
     tokens: s.tokens,
     happened: s.now,
     agents: agentsSummary(agentsNow(now)),
+    skills: { count: Object.keys(s.skills).length, cost: skillsCost(s.skills, prices) },
     added: change.added,
     removed: change.removed,
     files: change.files,

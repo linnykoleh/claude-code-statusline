@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { barQuarters, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
-import { burnRate, costOf, mondayOf, parseFile, skillCosts, summarize } from '../hooks/totals'
+import { burnRate, costOf, mondayOf, parseFile, skillCosts, skillsCost, summarize } from '../hooks/totals'
 import type { FileUsage, Prices } from '../hooks/totals'
 import { applyLine, lineDiff, newState, speed, toolsAtWork, wholeLines } from '../hooks/transcript'
 
@@ -172,6 +172,7 @@ test('the work under each skill is priced from the responses Claude Code marks w
   const reply = (id: string, output: number, more: Record<string, unknown> = {}, content: unknown[] = []) =>
     applyLine(s, line({ type: 'assistant', timestamp: '2026-12-10T10:00:00Z', requestId: id, ...more, message: { id, model, usage: { output_tokens: output }, content } }), SID)
   const load = (skill: string) => [{ type: 'tool_use', id: `t-${skill}`, name: 'Skill', input: { skill } }]
+  expect(skillsCost(s.skills, PRICES)).toBe(0) // none yet
   reply('a', 1000, {}, load('tools:docs')) // the response that loads a skill is not yet its work
   reply('b', 2000, { attributionSkill: 'docs' }) // the same skill, named without its plugin
   reply('b', 2000, { attributionSkill: 'docs' }) // one response logged twice
@@ -183,7 +184,9 @@ test('the work under each skill is priced from the responses Claude Code marks w
   expect(near(costs[0]!.cost, 0.1)).toBe(true)
   expect(near(costs[1]!.cost, 0.05)).toBe(true)
   expect(costs[2]!.cost).toBeNull()
+  expect(near(skillsCost(s.skills, PRICES), 0.15)).toBe(true)
   expect(skillCosts(s.skills, {})[0]!.cost).toBeNull() // the prices are not known
+  expect(skillsCost(s.skills, {})).toBeNull()
 })
 
 test('totals: today, the average of earlier days, the week from Monday and each project', () => {

@@ -2,6 +2,11 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.13.0 — 2026-12-16
+
+- **The skills pill is back on row 4**, after the agents': how many skills the session used and what the work under them
+  cost, `0 · $0.00` before the first. The Session panel names them, each with its cost. The skill at work stays off row 3.
+
 ## 2.12.0 — 2026-12-16
 
 - **The lines changed count what shell commands change too**: `sed -i`, `cat > file`, a script. Only the edit tools

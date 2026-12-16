@@ -43,6 +43,7 @@ export type Snapshot = {
   tokens: SessionState['tokens']
   happened: TurnNow | null
   agents: AgentsSummary
+  skills: { count: number; cost: number | null } // the skills the session used; the Session panel names them
   added: number
   removed: number
   files: number
@@ -133,12 +134,12 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 1's time and cost; row 2's gauges; row 4's agents; row 5's prompt cache ---
+// --- pills: row 1's time and cost; row 2's gauges; row 4's agents and skills; row 5's prompt cache ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
 const CAP_R = '\ue0b4'
-const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254' }
+const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', skills: '\uf02d' }
 const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
@@ -209,6 +210,14 @@ function agentsPill(s: Snapshot): Part {
   if (a.cost !== null) inner.push(dim(` · ${fmtUsd(a.cost)}`))
 
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
+}
+
+/** The skills the session used: how many there are and what the work under them cost, zeros before the first, as the
+ * agents' pill says of the agents; the Session panel names them. */
+function skillsPill(s: Snapshot): Part {
+  const { count, cost } = s.skills
+
+  return pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${count}${cost === null ? '' : ` · ${fmtUsd(cost)}`}`)])
 }
 
 export function gaugesRow(s: Snapshot): Row {
@@ -282,7 +291,7 @@ export function workRow(s: Snapshot): Row {
   work.push(dim(` in ${s.files} file${s.files === 1 ? '' : 's'}`))
   if (s.commitsToday !== null) work.push(dim(` · ${s.commitsToday} commit${s.commitsToday === 1 ? '' : 's'} today`))
 
-  return { left: [work, agentsPill(s)] }
+  return { left: [work, agentsPill(s), skillsPill(s)] }
 }
 
 // --- row 5: the tokens and the prompt cache ---

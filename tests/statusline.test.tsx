@@ -8,9 +8,9 @@ import { agentRows, projectColumns, sessionRows, totalsColumns } from '../hooks/
 import type { AgentEntry } from '../hooks/panel'
 
 const NOW = Date.parse('2026-12-10T12:00:00')
-// a pill's rounded ends, and the icons of context (sun, cloud), cache and agents
+// a pill's rounded ends, and the icons of context (sun, cloud), cache, agents and skills
 const [L, R] = ['\ue0b6', '\ue0b4']
-const [SUN, CLOUD, CACHE, ROBOT] = ['\uf185', '\uf0c2', '\uf254', '🤖']
+const [SUN, CLOUD, CACHE, ROBOT, SKILLS] = ['\uf185', '\uf0c2', '\uf254', '🤖', '\uf02d']
 const pillOf = (text: string) => `${L}${text}${R}`
 const GAP = '  ' // after an icon
 const SNAP: Snapshot = {
@@ -21,7 +21,7 @@ const SNAP: Snapshot = {
   activity: 'working', turn: { n: 12, start: NOW - 73_000, busy: true, took: null }, promptCost: 0.42, speed: 42,
   cache: { warm: true, expiresAt: NOW + 58 * 60_000 }, tokens: [12_000, 210_000, 300_000, 1_400_000],
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, effort: '' },
-  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 },
+  agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: { count: 2, cost: 1.76 },
   added: 97, removed: 37, files: 2, commitsToday: 3,
   totals: {
     generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 5e8, cost: 745 },
@@ -32,8 +32,9 @@ const SNAP: Snapshot = {
 
 // before anything happened: the same parts, with zeros
 const NO_AGENTS: Snapshot['agents'] = { running: 0, runningTypes: [], done: 0, cost: 0 }
+const NO_SKILLS: Snapshot['skills'] = { count: 0, cost: 0 }
 const NO_TOKENS: Snapshot['tokens'] = [0, 0, 0, 0]
-const NONE_YET = pillOf(`${ROBOT} 0 · $0.00`)
+const NONE_YET = `${pillOf(`${ROBOT} 0 · $0.00`)}    ${pillOf(`${SKILLS}${GAP}0 · $0.00`)}`
 const NOTHING_SENT = `Tokens 0 (in 0 · out 0 · cache 0)    ${pillOf(`${CACHE}${GAP}no cache yet`)}`
 
 const lines = (s: Snapshot, columns: number, maxRows = 5) => buildRows(s, columns, maxRows).map(r => plainRow(r, columns))
@@ -48,7 +49,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
   ].join('  '))
   expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ✗ Bash    Burn $11/h → $56 by 18:00')
-  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today    ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the skills and the todo are in the Session panel
+  expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today    ${pillOf(`${ROBOT} 5 · $3.43`)}    ${pillOf(`${SKILLS}${GAP}2 · $1.76`)}`) // the skills by count; their names and the todo are in the Session panel
   expect(rows[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M)    ${pillOf(`${CACHE}${GAP}cache 58m left`)}`)
 })
 
@@ -56,8 +57,9 @@ test('on 80 columns every row fits, parts going from the end', () => {
   for (const row of lines(SNAP, 80)) expect([...row].length).toBeLessThanOrEqual(80)
   const rows = lines(SNAP, 80)
   expect(rows[1]).toBe([pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h')].join('  '))
+  expect(lines(SNAP, 56)[3]).toBe(`+97 −37 in 2 files · 3 commits today    ${pillOf(`${ROBOT} 5 · $3.43`)}`) // the skills went
   expect(lines(SNAP, 50).slice(3)).toEqual([
-    '+97 −37 in 2 files · 3 commits today', // the agents went
+    '+97 −37 in 2 files · 3 commits today', // the agents went too
     'Tokens 1.9M (in 12k · out 210k · cache 1.7M)', // the cache went
   ])
 })
@@ -99,14 +101,14 @@ test('the session name takes up to 42 columns, cut to the room row 1 has left be
 
 test('a short window keeps the first rows; what has not happened yet shows as zero', () => {
   expect(lines(SNAP, 160, 2).length).toBe(2)
-  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: 0, agents: NO_AGENTS, tokens: NO_TOKENS, cache: null }
+  const quiet = { ...SNAP, added: 0, removed: 0, files: 0, commitsToday: 0, agents: NO_AGENTS, skills: NO_SKILLS, tokens: NO_TOKENS, cache: null }
   expect(lines(quiet, 160).slice(3)).toEqual([`+0 −0 in 0 files · 0 commits today    ${NONE_YET}`, NOTHING_SENT])
 })
 
 test('a new session without totals, transcript or limits still draws who and where', () => {
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
-    speed: null, happened: null, agents: NO_AGENTS, added: 0, removed: 0,
+    speed: null, happened: null, agents: NO_AGENTS, skills: NO_SKILLS, added: 0, removed: 0,
     files: 0, commitsToday: null, totals: null, cache: null, tokens: NO_TOKENS,
   }
   const rows = lines(fresh, 120)
@@ -271,6 +273,10 @@ test('the Session panel says what the work under each skill cost, where it is kn
   expect(plain(rows)).toEqual([`skills  ${L}superpowers:brainstorming · $1.01${R} ${L}cdn-db${R}`])
 })
 
+test('the skills pill is the count alone while the prices are not known', () => {
+  expect(lines({ ...SNAP, skills: { count: 2, cost: null } }, 160)[3]).toEndWith(pillOf(`${SKILLS}${GAP}2`))
+})
+
 test('the Session panel leaves the Skill tool out of the tools when the skills line names them, unless a call failed', () => {
   const counts = { Bash: 7, Skill: 3, Write: 2, Read: 1 }
   expect(plain(sessionRows(used({ counts, skills: named('a', 'b', 'c') }), 100, 10)))
@@ -290,7 +296,7 @@ test('the Session panel lists what went wrong in the session after the todo list
   expect(plain(sessionRows(used({ alarms: { api: {}, hooks: { 'evil\x1b[31m': 1 }, mcp: [] } }), 100, 10))).toEqual(['alarms  hook ✗ evil'])
 })
 
-test('the Session panel draws each skill as a pink pill, dark or light', () => {
+test('the Session panel draws each skill as a pill in the tint of the skills pill on row 4, dark or light', () => {
   const tints = (light: boolean) => sessionRows(used({ skills: named('cdn-db') }), 100, 10, light).at(-1)!.left[0]!.filter(seg => seg.text === 'cdn-db').map(seg => seg.bg)
   expect(tints(false)).toEqual(['#43243a'])
   expect(tints(true)).toEqual(['#fbe1ef'])

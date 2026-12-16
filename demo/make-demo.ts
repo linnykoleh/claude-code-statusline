@@ -154,6 +154,7 @@ function snapshot(t: number, mine: AgentEntry[]): Snapshot {
       running: running.length, runningTypes: Object.entries(types), done: all.length - running.length,
       cost: all.reduce((sum, a) => sum + (a.cost ?? 0), 0),
     },
+    skills: { count: SKILLS.length, cost: SKILLS.reduce((sum, s) => sum + s.cost, 0) },
     added: t >= 16 ? 109 : 97, removed: t >= 16 ? 40 : 37, files: 2, commitsToday: 3,
     totals: {
       generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 532e6, cost: 745 },
