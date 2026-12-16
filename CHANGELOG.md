@@ -2,6 +2,14 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.11.0 — 2026-12-16
+
+- **The tools at work moved from row 3 into the Session panel**, on a `now` line after the todo list: `◐ Edit refund.py ·
+  ◐ Bash ×2`, calls alike counted together, or `nothing running`. Row 3 no longer changes with every call.
+- **The pill of the session's time and cost is a plain, lighter grey**: the old one was bluish and all but lost on a
+  grey terminal background such as PyCharm's.
+- **`idle 1m` is gone from row 3**: while Claude waits, the row keeps the prompt and the burn rate.
+
 ## 2.10.0 — 2026-12-16
 
 - **More air under the prompt**: the parts of a row stand apart by wider gaps, without the `│` between them, and so do

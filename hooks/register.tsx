@@ -21,7 +21,7 @@ import {
 import type { Paths, SessionData } from './sources'
 import { skillCosts, skillsCost } from './totals'
 import type { Prices, Totals } from './totals'
-import { newState, speed } from './transcript'
+import { newState, speed, toolsAtWork } from './transcript'
 import type { OpenPanel } from '../types'
 
 type $ = EngineInterface
@@ -120,7 +120,8 @@ export const register: Register = (on, options) => {
     if (open === 'agents' || open === 'session') {
       let rows: Row[]
       if (open === 'session') {
-        rows = sessionRows({ ...session.main, skills: skillCosts(session.main.skills, prices) }, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)), light)
+        const use = { ...session.main, running: toolsAtWork(session.main, await $.clock.now()), skills: skillCosts(session.main.skills, prices) }
+        rows = sessionRows(use, e.props.bodyColumns, Math.max(3, Math.min(15, e.props.maxRows - 1)), light)
       } else {
         await readAgents($)
         const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
@@ -343,7 +344,6 @@ async function snapshot($: $): Promise<Snapshot> {
         }
       : null,
     tokens: s.tokens,
-    running: Object.values(s.running),
     happened: s.now,
     agents: agentsSummary(),
     skills: { count: Object.keys(s.skills).length, cost: skillsCost(s.skills, prices) },

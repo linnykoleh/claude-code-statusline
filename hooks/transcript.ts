@@ -8,7 +8,7 @@ export type Lines = [number, number] // added, removed
 export type Tokens = Record<string, number[]> // model -> counts in the order of tokensOf
 export type RunningTool = { name: string; target: string; start: number | null; file?: string; lines?: Lines }
 export type Todo = { content: string; status: string; active: string }
-export type Turn = { n: number; start: number; busy: boolean; end: number | null; took: number | null } // ms
+export type Turn = { n: number; start: number; busy: boolean; took: number | null } // ms
 export type TurnNow = {
   failed: { name: string; target: string } | null
   denied: Record<string, number>
@@ -41,6 +41,7 @@ export type SessionState = {
 
 const SEEN_KEEP = 64 // one response is often logged in several records
 const TARGET_LEN = 40
+const RUNNING_TOOL_MS = 15 * 60_000
 const FILES_KEEP = 1000
 const CREATED = /^Task #(\S+) created successfully/
 const NOT_TOOLS = new Set(['Task', 'Agent', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList'])
@@ -111,6 +112,13 @@ export function applyLine(state: SessionState, line: string, sessionId: string):
     const ts = parseTs(rec.timestamp)
     if (ts !== null && (rec.type === 'user' || rec.type === 'api-request')) state.prevTs = ts
   }
+}
+
+/** The tools at work, in the order they started, less those that started long ago and never got their result. */
+export function toolsAtWork(state: SessionState, now: number): RunningTool[] {
+  return Object.values(state.running)
+    .filter(t => t.start !== null && now - t.start < RUNNING_TOOL_MS)
+    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
 }
 
 /** Output tokens per second of the last response to the current prompt. */
@@ -318,7 +326,7 @@ function user(state: SessionState, rec: Rec): void {
   if (starter === 'human' && ts !== null) {
     const pos = rec.turnPosition
     const n = typeof pos?.promptIndex === 'number' ? pos.promptIndex : (state.turn?.n ?? 0) + 1
-    state.turn = { n, start: ts, busy: true, end: null, took: null }
+    state.turn = { n, start: ts, busy: true, took: null }
     state.now = newTurnNow()
     state.last = null
   } else if (starter && state.turn) {
@@ -378,7 +386,6 @@ function endTurn(state: SessionState, ts: number | null, tookMs?: number): void 
   const turn = state.turn
   if (!turn || ts === null) return
   turn.busy = false
-  turn.end = ts
   turn.took = Math.max(tookMs ?? 0, ts - turn.start, 0)
 }
 

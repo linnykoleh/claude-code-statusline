@@ -8,7 +8,7 @@ import {
   BAR_CELLS, SPINNER, barQuarters, clip, clockOf, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf,
 } from './format'
 import type { Totals } from './totals'
-import type { RunningTool, SessionState, Turn, TurnNow } from './transcript'
+import type { SessionState, Turn, TurnNow } from './transcript'
 
 export type Seg = { text: string; color?: Color; bg?: Color; dim?: boolean; bold?: boolean; href?: string }
 export type Part = Seg[]
@@ -41,7 +41,6 @@ export type Snapshot = {
   speed: number | null
   cache: { warm: boolean; expiresAt?: number; recache?: number } | null
   tokens: SessionState['tokens']
-  running: RunningTool[]
   happened: TurnNow | null
   agents: AgentsSummary
   skills: { count: number; cost: number | null } // the skills the session used; the Session panel names them
@@ -56,7 +55,6 @@ export const SEP: Seg = { text: '    ' } // between the parts of a row: air, not
 const GAP = 2 // columns kept between the left and the right of row 1
 const TITLE_LEN = 42 // the session's name at most; less when row 1 has less room
 const TITLE_MIN = 16 // below this the name is cut no further: the row's fitting drops it whole
-const RUNNING_TOOL_MS = 15 * 60_000 // a tool that started earlier and never got its result is not shown
 const ISSUE_KEY = /([A-Z][A-Z0-9]+-\d+)/
 const DENIALS: Record<string, string> = {
   'automode-blocked': 'auto-blocked',
@@ -126,7 +124,7 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   const spent: Part[] = []
   if (s.elapsedMs !== null) spent.push([dim('⏱ '), { text: fmtDuration(s.elapsedMs / 1000, { days: false }) }])
   if (s.cost !== null) spent.push([{ text: `$${s.cost.toFixed(2)}` }]) // with cents: a session costs dollars
-  const right = spent.length ? [pill(tintOf('neutral', s.light), join(spent, dim(' · ')))] : []
+  const right = spent.length ? [pill(tintOf('grey', s.light), join(spent, dim(' · ')))] : []
   if (s.title) {
     // the name takes the room the row has left, so a narrow screen cuts it before it drops it
     const used = (left.length ? widthOfPart(join(left, SEP)) + widthOf(SEP.text) : 0) + rightWidth(right)
@@ -146,14 +144,14 @@ const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can dra
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
 const SHADES = ['', '░', '▒', '▓'] // a quarter, a half, three quarters of a cell, in the bar's colour
-export type Tint = 'neutral' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
+export type Tint = 'neutral' | 'grey' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'pink' | 'teal'
 const TINTS: Record<'dark' | 'light', Record<Tint, string>> = {
   dark: {
-    neutral: '#2a2d36', green: '#1d3325', blue: '#1c2c42', amber: '#3d3218',
+    neutral: '#2a2d36', grey: '#4a4a4a', green: '#1d3325', blue: '#1c2c42', amber: '#3d3218',
     red: '#45222a', purple: '#2e2545', pink: '#43243a', teal: '#1b3437',
   },
   light: {
-    neutral: '#e8eaf0', green: '#dff3e4', blue: '#dde9fb', amber: '#fbefd2',
+    neutral: '#e8eaf0', grey: '#dcdcdc', green: '#dff3e4', blue: '#dde9fb', amber: '#fbefd2',
     red: '#fbdde0', purple: '#ebe3fb', pink: '#fbe1ef', teal: '#dcf2f3',
   },
 }
@@ -258,24 +256,14 @@ function turnPart(s: Snapshot): Part {
   return [mark, dim(` ${text}`)]
 }
 
-function waitingPart(s: Snapshot): Part {
-  return s.turn?.end ? [dim(`idle ${fmtDuration((s.now - s.turn.end) / 1000)}`)] : []
-}
-
 export function nowRow(s: Snapshot): Row {
   const busy = s.activity === 'working' || s.activity === 'needs you'
   const happened = s.happened
   const before: Part[] = [turnPart(s)]
   if (s.activity === 'needs you') before.push([paint('permission', 'needs you', { bold: true })])
-  if (s.activity === 'waiting') before.push(waitingPart(s))
   if (busy && happened?.skill) {
     before.push([dim('skill '), paint('suggestion', clip(happened.skill.split(':').pop(), 30))])
   }
-  const doing = s.running
-    .filter(t => t.start !== null && s.now - t.start < RUNNING_TOOL_MS)
-    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
-    .slice(-2)
-    .map(t => [paint('warning', '◐ '), paint('suggestion', toolName(t.name)), ...(t.target ? [dim(` ${printable(t.target)}`)] : [])])
   const after: Part[] = []
   if (happened?.failed) {
     const f = happened.failed
@@ -285,10 +273,11 @@ export function nowRow(s: Snapshot): Row {
   if (denied.length) {
     after.push([paint('warning', '⊘ '), dim(denied.map(([kind, n]) => `${n} ${DENIALS[kind] ?? printable(kind)}`).join(' · '))])
   }
-  // the burn rate, last, and kept while the parts before it go; what else went wrong is in the Session panel
+  // the burn rate, last, and kept while the parts before it go; the tools at work and what else went wrong are in
+  // the Session panel
   const burn = burnPart(s)
 
-  return { left: [...before, ...doing, ...after, burn], keepLast: Number(burn.length > 0) }
+  return { left: [...before, ...after, burn], keepLast: Number(burn.length > 0) }
 }
 
 /** How fast the 5-hour window spends, and where it ends up when the window resets. */

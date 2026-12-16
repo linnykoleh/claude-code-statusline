@@ -10,7 +10,7 @@ import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, wid
 import { pill, tintOf } from './rows'
 import type { Row, Seg } from './rows'
 import type { ProjectTotals, SkillCost, Totals } from './totals'
-import type { Alarms, Todo } from './transcript'
+import type { Alarms, RunningTool, Todo } from './transcript'
 
 export type Column = { label: string; value: string; detail: string }
 
@@ -132,10 +132,11 @@ function agentRow(a: AgentEntry, now: number, frame: number, width: number, type
 
 const LABEL = 8 // the Session panel's column of labels
 
-/** What the Session panel lists: the session's todo list, what went wrong, the tools it called and how many failed, its
+/** What the Session panel lists: the session's todo list, the tools at work, what went wrong, the tools it called and how many failed, its
  * skills. */
 export type SessionUse = {
   todos: readonly Todo[]
+  running: readonly RunningTool[]
   alarms: Alarms
   counts: Record<string, number>
   errors: Record<string, number>
@@ -145,14 +146,15 @@ export type SessionUse = {
 const TODO_MARKS: Record<string, Seg> = { completed: { text: '✓ ', color: 'success' }, in_progress: { text: '▸ ', color: 'warning' } }
 
 /**
- * The Session panel: what Claude means to do, its todo list, a line each; what went wrong in the session: API errors,
+ * The Session panel: what Claude means to do, its todo list, a line each; what it does now, the tools at work, on a line
+ * that stays while none is, so the panel keeps its height; what went wrong in the session: API errors,
  * failing hooks, MCP servers that dropped; every tool it used, from the most used, with
  * how many of its calls failed; the skills it used by their full names, with what the work under each cost, each a pill
  * in the tint of the skills pill under the prompt. The Skill tool is not counted among the tools while the skills line names what it loaded, unless
  * one of its calls failed. The tools and skills are wrapped under their label; at most `max` lines, the last saying
  * how many more there are.
  */
-export function sessionRows({ todos, alarms, counts, errors, skills }: SessionUse, width: number, max: number, light = false): Row[] {
+export function sessionRows({ todos, running, alarms, counts, errors, skills }: SessionUse, width: number, max: number, light = false): Row[] {
   const tools = Object.entries(counts)
     .filter(([name]) => !(name === 'Skill' && skills.length && !errors[name])) // the skills line names them
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -162,17 +164,33 @@ export function sessionRows({ todos, alarms, counts, errors, skills }: SessionUs
 
       return item
     })
+  const atWork = workItems(running)
   const rows = [
     ...todoRows(todos, width),
+    ...section('now', atWork.length ? atWork : [[dim('nothing running')]], width),
     ...section('alarms', alarmItems(alarms), width),
     ...section('tools', tools, width),
     ...section('skills', skills.map(({ name, cost }) => pill(tintOf('pink', light), [{ text: printable(name) }, ...(cost === null ? [] : [dim(` · ${fmtUsd(cost)}`)])])), width, { text: ' ' }),
   ]
-  if (!rows.length) return [{ left: [[dim('No tools in this session yet.')]], sep: { text: '' } }]
+  if (rows.length === 1 && !atWork.length) return [{ left: [[dim('No tools in this session yet.')]], sep: { text: '' } }]
   if (rows.length <= max) return rows
   const kept = Math.max(1, max - 1)
 
   return [...rows.slice(0, kept), { left: [[dim(`+${rows.length - kept} more`)]], sep: { text: '' } }]
+}
+
+/** The tools at work, calls alike counted together: `◐ Edit refund.py`, `◐ Bash ×2`. */
+function workItems(running: readonly RunningTool[]): Seg[][] {
+  const alike = new Map<string, { tool: RunningTool; n: number }>()
+  for (const tool of running) {
+    const key = `${tool.name} ${tool.target}`
+    alike.set(key, { tool, n: (alike.get(key)?.n ?? 0) + 1 })
+  }
+
+  return [...alike.values()].map(({ tool, n }) => [
+    { text: '◐ ', color: 'warning' }, { text: toolName(tool.name), color: 'suggestion' },
+    ...(tool.target ? [dim(` ${printable(tool.target)}`)] : []), ...(n > 1 ? [dim(` ×${n}`)] : []),
+  ])
 }
 
 /** What went wrong, an item each: `API 529 ×2`, `hook ✗ Stop ×3`, `MCP ✗ jira`. */

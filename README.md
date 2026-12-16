@@ -1,7 +1,7 @@
 # claude-code-statusline
 
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
-and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its tools, the lines changed,
+and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its cost, the lines changed,
 commits, agents and skills, the burn rate, the session's tokens and the prompt cache, in five rows under the prompt;
 panels with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and its todo
 list, tools and skills.
@@ -84,7 +84,7 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 ```
 Opus 5.5 xhigh    payments-api    ⎇ PAY-512-refund-retries*    Refund retries                    (⏱ 2h 14m · $12.40)
 (  █████░░░ 61%)  (5h ██░░░░░░ 28% · 2h 45m)  (7d ███░░░░░ 38% · 3d 4h)
-◐ #12 1m 14s · $0.42 · 42 tok/s    ◐ Edit refund.py    ◐ Bash    ✗ Bash    Burn $11/h → ~$56 by 17:05
+◐ #12 1m 14s · $0.42 · 42 tok/s    ✗ Bash    Burn $11/h → ~$56 by 17:05
 +97 −37 in 2 files · 3 commits today    (🤖 5 · $3.43)    (  2 · $1.76)
 Tokens 1.9M (in 12k · out 210k · cache 1.7M)    (  cache 59m left)
 ```
@@ -108,11 +108,10 @@ shows as a light quarter, not a whole cell.
 
 **3. The prompt.** The mark says what the session does: green and turning while Claude works, `◉ needs you` while a
 permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
-long it has taken, what it has cost so far and how fast the last answer was written; while waiting, how long ago it
-ended. Then the skill at work, the (at most two) tools running now with the file or pattern they work on, the last
-call that failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window
-costs an hour, and where it ends up when the window resets. What else went wrong (API errors, failing hooks, MCP
-servers that dropped) is in the Session panel.
+long it has taken, what it has cost so far and how fast the last answer was written. Then the skill at work, the last
+call that failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window costs
+an hour, and where it ends up when the window resets. The tools at work and what else went wrong (API errors, failing
+hooks, MCP servers that dropped) are in the Session panel.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
 git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
@@ -140,7 +139,7 @@ mouse: `ctrl+x tab` to the band, then Enter.
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
 | **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
-| **Session** | what Claude means to do and what it did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it used, by their full names, with what the work under each cost (`superpowers:brainstorming · $1.12`; no sum where no answer is marked with the skill), each a pink pill like the book pill under the prompt that counts them |
+| **Session** | what Claude means to do, does and did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); the tools at work, with the file or pattern they work on (`now  ◐ Edit refund.py · ◐ Bash ×2`); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it used, by their full names, with what the work under each cost (`superpowers:brainstorming · $1.12`; no sum where no answer is marked with the skill), each a pink pill like the book pill under the prompt that counts them |
 
 ### Agent rows
 

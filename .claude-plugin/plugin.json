@@ -1,7 +1,7 @@
 {
   "name": "statusline",
-  "version": "2.10.0",
-  "description": "The Claude Code status line as a mod: model, branch, context and usage limits, the prompt and its tools, lines changed, agents, the burn rate, the session's tokens and the prompt cache in five rows under the prompt; Project, Totals, Agents and Session panels above it; and each agent's cost, context and token graph in the agent list",
+  "version": "2.11.0",
+  "description": "The Claude Code status line as a mod: model, branch, context and usage limits, the prompt and its cost, lines changed, agents, the burn rate, the session's tokens and the prompt cache in five rows under the prompt; Project, Totals, Agents and Session panels above it; and each agent's cost, context and token graph in the agent list",
   "author": {
     "name": "linnykoleh"
   },

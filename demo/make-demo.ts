@@ -144,12 +144,11 @@ function snapshot(t: number, mine: AgentEntry[]): Snapshot {
     limits: [{ label: '5h', percent: 28, resetsAt: NOW + 2.75 * H }, { label: 'Week', percent: 38, resetsAt: NOW + 76 * H }],
     activity: sent ? 'working' : 'waiting',
     turn: sent
-      ? { n: 12, start: NOW + SENT * 1000, busy: true, end: null, took: null }
-      : { n: 11, start: NOW - 3 * 60_000, busy: false, end: NOW - 40_000, took: 2 * 60_000 + 20_000 },
+      ? { n: 12, start: NOW + SENT * 1000, busy: true, took: null }
+      : { n: 11, start: NOW - 3 * 60_000, busy: false, took: 2 * 60_000 + 20_000 },
     promptCost: sent ? turnCost : 0.42, speed: 42,
     cache: { warm: true, expiresAt: (sent ? now : NOW) + 59 * 60_000 + 30_000 },
     tokens: TOKENS,
-    running: MAIN_TOOLS.filter(([from, to]) => t >= from && t < to).map(([from, , tool]) => ({ ...tool, start: NOW + from * 1000 })),
     happened: { failed: t >= 10 ? { name: 'Bash', target: '' } : null, denied: {}, skill: '', effort: '' },
     agents: {
       running: running.length, runningTypes: Object.entries(types), done: all.length - running.length,
@@ -176,6 +175,7 @@ function sessionUse(t: number, mine: AgentEntry[]) {
       { content: 'Cover three failures in a row with a test', status: 'pending', active: '' },
       { content: 'Note it in the changelog', status: 'pending', active: '' },
     ],
+    running: MAIN_TOOLS.filter(([from, to]) => t >= from && t < to).map(([from, , tool]) => ({ ...tool, start: NOW + from * 1000 })),
     alarms: { api: {}, hooks: { Stop: 2 }, mcp: [] },
     counts: {
       Read: 14 + after(4), Bash: 9 + after(8.5), Edit: 6 + after(13), Grep: 5 + after(10), Agent: 2 + mine.length,

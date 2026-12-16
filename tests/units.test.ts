@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { barQuarters, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
 import { burnRate, costOf, mondayOf, parseFile, skillCosts, skillsCost, summarize } from '../hooks/totals'
 import type { FileUsage, Prices } from '../hooks/totals'
-import { applyLine, lineDiff, newState, speed, wholeLines } from '../hooks/transcript'
+import { applyLine, lineDiff, newState, speed, toolsAtWork, wholeLines } from '../hooks/transcript'
 
 const SID = 's1'
 const near = (x: number | null | undefined, y: number) => typeof x === 'number' && Math.abs(x - y) < 1e-9
@@ -124,6 +124,16 @@ test('a response logged twice counts once, by its local day', () => {
   expect(Object.keys(usage.days).sort()).toEqual(['2026-12-09', '2026-12-10'])
   expect(near(costOf(usage.days['2026-12-10']!, PRICES), 0.05)).toBe(true)
   expect(usage.recent.length).toBe(1)
+})
+
+test('the tools at work are in the order they started, without one whose result never came', () => {
+  const s = newState()
+  const start = (id: string, name: string, timestamp: string) =>
+    applyLine(s, line({ type: 'assistant', timestamp, requestId: id, message: { id, content: [{ type: 'tool_use', id, name, input: {} }] } }), SID)
+  start('a', 'Bash', '2026-12-10T09:30:00Z') // half an hour ago
+  start('c', 'Grep', '2026-12-10T09:59:50Z')
+  start('b', 'Read', '2026-12-10T09:59:40Z')
+  expect(toolsAtWork(s, at('2026-12-10T10:00:00Z')).map(t => t.name)).toEqual(['Read', 'Grep'])
 })
 
 test('the work under each skill is priced from the responses Claude Code marks with it', () => {

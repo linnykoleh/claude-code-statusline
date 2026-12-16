@@ -18,9 +18,8 @@ const SNAP: Snapshot = {
   branch: 'PAY-512-refund-retries', dirty: true, issueUrl: 'https://jira/browse/{key}', title: 'Refund retries',
   elapsedMs: 8_040_000, cost: 12.4, context: 61,
   limits: [{ label: '5h', percent: 28, resetsAt: NOW + 9_900_000 }, { label: 'Week', percent: 38, resetsAt: NOW + 274_000_000 }],
-  activity: 'working', turn: { n: 12, start: NOW - 73_000, busy: true, end: null, took: null }, promptCost: 0.42, speed: 42,
+  activity: 'working', turn: { n: 12, start: NOW - 73_000, busy: true, took: null }, promptCost: 0.42, speed: 42,
   cache: { warm: true, expiresAt: NOW + 58 * 60_000 }, tokens: [12_000, 210_000, 300_000, 1_400_000],
-  running: [{ name: 'Edit', target: 'refund.py', start: NOW - 2000 }, { name: 'Bash', target: '', start: NOW - 1000 }],
   happened: { failed: { name: 'Bash', target: '' }, denied: {}, skill: '', effort: '' },
   agents: { running: 3, runningTypes: [['Explore', 2], ['Plan', 1]], done: 2, cost: 3.43 }, skills: { count: 2, cost: 1.76 },
   added: 97, removed: 37, files: 2, commitsToday: 3,
@@ -48,7 +47,7 @@ test('five rows on a wide screen: identity with time and cost at the edge, pills
   expect(rows[1]).toBe([
     pillOf(`${CLOUD}${GAP}██████░░░░ 61%`), pillOf('5h ██▓░░░░░░░ 28% · 2h 45m'), pillOf('7d ███▓░░░░░░ 38% · 3d 4h'),
   ].join('  '))
-  expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ◐ Edit refund.py    ◐ Bash    ✗ Bash    Burn $11/h → ~$56 by 18:00')
+  expect(rows[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ✗ Bash    Burn $11/h → ~$56 by 18:00')
   expect(rows[3]).toBe(`+97 −37 in 2 files · 3 commits today    ${pillOf(`${ROBOT} 5 · $3.43`)}    ${pillOf(`${SKILLS}${GAP}2 · $1.76`)}`) // the skills by count; the todo is in the Session panel
   expect(rows[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M)    ${pillOf(`${CACHE}${GAP}cache 58m left`)}`)
 })
@@ -75,8 +74,8 @@ test('colour: the session time and cost share a grey pill, the cached tokens are
 
     return [find(rows[0]!, '2h 14m')?.bg, find(rows[0]!, '$12.40')?.bg, find(rows[4]!, '1.7M')?.color]
   }
-  expect(colours(false)).toEqual(['#2a2d36', '#2a2d36', '#6fb7ba'])
-  expect(colours(true)).toEqual(['#e8eaf0', '#e8eaf0', '#2b7a7e'])
+  expect(colours(false)).toEqual(['#4a4a4a', '#4a4a4a', '#6fb7ba'])
+  expect(colours(true)).toEqual(['#dcdcdc', '#dcdcdc', '#2b7a7e'])
 })
 
 test('a bar shades the cell after its full ones by quarters: 1 % is a quarter, not a whole cell', () => {
@@ -107,7 +106,7 @@ test('a short window keeps the first rows; what has not happened yet shows as ze
 test('a new session without totals, transcript or limits still draws who and where', () => {
   const fresh: Snapshot = {
     ...SNAP, branch: '', dirty: false, title: '', cost: 0, context: 0, limits: [], activity: '', turn: null, promptCost: null,
-    speed: null, running: [], happened: null, agents: NO_AGENTS, added: 0, removed: 0,
+    speed: null, happened: null, agents: NO_AGENTS, added: 0, removed: 0,
     files: 0, commitsToday: null, totals: null, skills: { count: 0, cost: 0 }, cache: null, tokens: NO_TOKENS,
   }
   const rows = lines(fresh, 120)
@@ -117,12 +116,12 @@ test('a new session without totals, transcript or limits still draws who and whe
   expect(rows.slice(1)).toEqual([pillOf(`${SUN}${GAP}░░░░░░░░░░ 0%`), `+0 −0 in 0 files    ${NONE_YET}`, NOTHING_SENT]) // no repository: no commits to count
 })
 
-test('waiting: idle time on row 3, the prompt cache pill after the tokens on row 5: how long it stays warm, or what a cold one costs', () => {
+test('waiting: row 3 keeps the prompt and the burn rate, the prompt cache pill after the tokens on row 5: how long it stays warm, or what a cold one costs', () => {
   const waiting: Snapshot = {
-    ...SNAP, activity: 'waiting', running: [], turn: { n: 12, start: NOW - 120_000, busy: false, end: NOW - 60_000, took: 52_000 },
+    ...SNAP, activity: 'waiting', turn: { n: 12, start: NOW - 120_000, busy: false, took: 52_000 },
     cache: { warm: false, recache: 180_000 }, happened: null,
   }
-  expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s    idle 1m    Burn $11/h → ~$56 by 18:00')
+  expect(lines(waiting, 200)[2]).toBe('○ #12 52s · $0.42 · 42 tok/s    Burn $11/h → ~$56 by 18:00')
   expect(lines(waiting, 200)[4]).toBe(`Tokens 1.9M (in 12k · out 210k · cache 1.7M)    ${pillOf(`${CACHE}${GAP}cache cold · +180k tok`)}`)
   const warm = { ...waiting, cache: { warm: true, expiresAt: NOW + 59 * 60_000 } }
   expect(lines(warm, 200)[4]).toEndWith(`    ${pillOf(`${CACHE}${GAP}cache 59m left`)}`)
@@ -138,9 +137,9 @@ test('the effort: the session level, and the level of a turn in yellow only wher
   expect(head('', '')).toStartWith('Opus 5.5    ')
 })
 
-test('row 3: the prompt, its tools and the burn rate, which stays whole when it is narrow', () => {
-  expect(lines(SNAP, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ◐ Edit refund.py    ◐ Bash    ✗ Bash    Burn $11/h → ~$56 by 18:00')
-  expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s  Burn $11/h → ~$56 by 18:00') // the tools went
+test('row 3: the prompt, the call that failed and the burn rate, which stays whole when it is narrow', () => {
+  expect(lines(SNAP, 160)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s    ✗ Bash    Burn $11/h → ~$56 by 18:00')
+  expect(lines(SNAP, 60)[2]).toBe('◐ #12 1m 13s · $0.42 · 42 tok/s  Burn $11/h → ~$56 by 18:00') // the failed call went
   expect(lines(SNAP, 30)[2]).toBe('Burn $11/h → ~$56 by 18:00')
 })
 
@@ -240,13 +239,14 @@ test('the Project, Totals, Agents and Session buttons above the prompt open thei
 })
 
 const used = (more: Partial<Parameters<typeof sessionRows>[0]>) => ({
-  todos: [], counts: {}, errors: {}, skills: [], alarms: { api: {}, hooks: {}, mcp: [] }, ...more,
+  todos: [], running: [], counts: {}, errors: {}, skills: [], alarms: { api: {}, hooks: {}, mcp: [] }, ...more,
 })
 const named = (...names: string[]) => names.map(name => ({ name, cost: null }))
+const IDLE = 'now     nothing running' // on every Session panel while no tool runs
+const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100)).filter(text => text !== IDLE)
 const todo = (content: string, status: string) => ({ content, status, active: '' })
 
 test('the Session panel: every tool by count with its failures, then the skills by full name, wrapped', () => {
-  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
   expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 }, errors: { Bash: 1 }, skills: named('superpowers:brainstorming', 'cdn-db') }), 100, 10)))
     .toEqual(['tools   Read ×6 · Bash ×5 (1✗) · Edit ×2 · Grep ×2', `skills  ${L}superpowers:brainstorming${R} ${L}cdn-db${R}`])
   expect(plain(sessionRows(used({ counts: { Read: 6, Bash: 5, Edit: 2, Grep: 2 } }), 30, 10)))
@@ -258,9 +258,17 @@ test('the Session panel: every tool by count with its failures, then the skills 
   expect(plain(sessionRows(used({ counts: { 'evil\x1b[31m': 1 }, skills: named('bad\x1b]0;x\x07') }), 100, 10))).toEqual(['tools   evil ×1', `skills  ${L}bad${R}`]) // no escape reaches the terminal
 })
 
+test('the Session panel says what runs now, calls alike counted together, on a line that stays when nothing does', () => {
+  const bash = { name: 'Bash', target: '', start: NOW }
+  const running = [{ name: 'Edit', target: 'refund.py', start: NOW }, bash, bash, { name: 'mcp__jira__search', target: '', start: NOW }]
+  expect(plain(sessionRows(used({ todos: [todo('Add the limit', 'in_progress')], running, counts: { Bash: 3 } }), 100, 10)))
+    .toEqual(['todo    ▸ Add the limit', 'now     ◐ Edit refund.py · ◐ Bash ×2 · ◐ search', 'tools   Bash ×3'])
+  expect(sessionRows(used({ counts: { Bash: 3 } }), 100, 10).map(r => plainRow(r, 100))).toEqual([IDLE, 'tools   Bash ×3'])
+})
+
 test('the Session panel says what the work under each skill cost, where it is known', () => {
   const rows = sessionRows(used({ skills: [{ name: 'superpowers:brainstorming', cost: 1.01 }, { name: 'cdn-db', cost: null }] }), 100, 10)
-  expect(rows.map(r => plainRow(r, 100))).toEqual([`skills  ${L}superpowers:brainstorming · $1.01${R} ${L}cdn-db${R}`])
+  expect(plain(rows)).toEqual([`skills  ${L}superpowers:brainstorming · $1.01${R} ${L}cdn-db${R}`])
 })
 
 test('the skills pill is the count alone while the prices are not known', () => {
@@ -268,7 +276,6 @@ test('the skills pill is the count alone while the prices are not known', () => 
 })
 
 test('the Session panel leaves the Skill tool out of the tools when the skills line names them, unless a call failed', () => {
-  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
   const counts = { Bash: 7, Skill: 3, Write: 2, Read: 1 }
   expect(plain(sessionRows(used({ counts, skills: named('a', 'b', 'c') }), 100, 10)))
     .toEqual(['tools   Bash ×7 · Write ×2 · Read ×1', `skills  ${L}a${R} ${L}b${R} ${L}c${R}`])
@@ -278,24 +285,22 @@ test('the Session panel leaves the Skill tool out of the tools when the skills l
 })
 
 test('the Session panel lists what went wrong in the session after the todo list: API errors, failing hooks, MCP servers that dropped', () => {
-  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
   const alarms = { api: { '529': 2 }, hooks: { Stop: 3, PreToolUse: 1 }, mcp: ['jira'] }
   const rows = sessionRows(used({ todos: [todo('Add the retry limit', 'in_progress')], alarms, counts: { Bash: 1 } }), 100, 10)
   expect(plain(rows)).toEqual([
     'todo    ▸ Add the retry limit', 'alarms  API 529 ×2 · hook ✗ Stop ×3 · hook ✗ PreToolUse · MCP ✗ jira', 'tools   Bash ×1',
   ])
-  expect(rows[1]!.left[0]!.filter(seg => seg.text === '✗').map(seg => seg.color)).toEqual(['error', 'error', 'error'])
+  expect(rows[2]!.left[0]!.filter(seg => seg.text === '✗').map(seg => seg.color)).toEqual(['error', 'error', 'error'])
   expect(plain(sessionRows(used({ alarms: { api: {}, hooks: { 'evil\x1b[31m': 1 }, mcp: [] } }), 100, 10))).toEqual(['alarms  hook ✗ evil'])
 })
 
 test('the Session panel draws each skill as a pill in the tint of the skills pill on row 4, dark or light', () => {
-  const tints = (light: boolean) => sessionRows(used({ skills: named('cdn-db') }), 100, 10, light)[0]!.left[0]!.filter(seg => seg.text === 'cdn-db').map(seg => seg.bg)
+  const tints = (light: boolean) => sessionRows(used({ skills: named('cdn-db') }), 100, 10, light).at(-1)!.left[0]!.filter(seg => seg.text === 'cdn-db').map(seg => seg.bg)
   expect(tints(false)).toEqual(['#43243a'])
   expect(tints(true)).toEqual(['#fbe1ef'])
 })
 
 test('the Session panel starts with the todo list: done, at work, waiting, one a line, cut to the room', () => {
-  const plain = (rows: Row[]) => rows.map(r => plainRow(r, 100))
   const todos = [
     todo('Read the retry loop', 'completed'), todo('Add the retry limit', 'in_progress'),
     todo('Test three failures in a row', 'pending'), todo('Dropped', 'deleted'),
@@ -307,7 +312,7 @@ test('the Session panel starts with the todo list: done, at work, waiting, one a
   expect(rows.slice(0, 2).map(r => r.left[0]![1]!.color)).toEqual(['success', 'warning']) // ✓ green, ▸ yellow
   expect(plain(sessionRows(used({ todos: [todo('Add the retry limit and a test for three failures', 'in_progress')] }), 30, 10)))
     .toEqual(['todo    ▸ Add the retry limit…'])
-  expect(plain(sessionRows(used({ counts: { A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 }, skills: named('s') }), 20, 2)))
+  expect(plain(sessionRows(used({ counts: { A: 1, B: 1, C: 1, D: 1, E: 1, F: 1 }, skills: named('s') }), 20, 3)))
     .toEqual(['tools   A ×1 · B ×1', '+3 more']) // cut to the room, and says so
 })
 
