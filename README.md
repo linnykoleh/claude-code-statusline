@@ -2,7 +2,7 @@
 
 **The [Claude Code](https://docs.anthropic.com/en/docs/claude-code) status line as a mod: what every prompt costs,
 and why.** The context and the 5-hour and weekly usage limits, the prompt at work and its cost, the lines changed,
-commits, agents and skills, the burn rate, the session's tokens and the prompt cache, in five rows under the prompt;
+commits, agents, the burn rate, the session's tokens and the prompt cache, in five rows under the prompt;
 panels with this project's totals, those of today, this week, 30 days and 6 months, the session's agents, and its todo
 list, tools and skills.
 
@@ -11,7 +11,7 @@ list, tools and skills.
 ![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6)
 
-![The status line in a terminal, animated: a prompt is sent and three agents start under it one by one, their token graphs, context, cost and time growing, one of them ending; above the prompt the Project, Totals, Agents and Session panels open in turn; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, pills for the agents and skills; the session's tokens, in, out and cache, and a pill for the prompt cache](demo/statusline.gif)
+![The status line in a terminal, animated: a prompt is sent and three agents start under it one by one, their token graphs, context, cost and time growing, one of them ending; above the prompt the Project, Totals, Agents and Session panels open in turn; under it the model, project, branch, session time and cost; pills for the context and the 5-hour and weekly limits; the prompt with its time, cost, tools and the burn rate; lines changed, commits, a pill for the agents; the session's tokens, in, out and cache, and a pill for the prompt cache](demo/statusline.gif)
 
 *Made-up data.*
 
@@ -84,8 +84,8 @@ The picture above, row by row. Claude works on the twelfth prompt of a session i
 ```
 Opus 5.5 xhigh    payments-api    ⎇ PAY-512-refund-retries*    Refund retries                    (⏱ 2h 14m · $12.40)
 (  █████░░░ 61%)  (5h ██░░░░░░ 28% · 2h 45m)  (7d ███░░░░░ 38% · 3d 4h)
-◐ #12 1m 14s · $0.42 · 42 tok/s    ✗ Bash    Burn $11/h → ~$56 by 17:05
-+97 −37 in 2 files · 3 commits today    (🤖 5 · $3.43)    (  2 · $1.76)
+◐ #12 1m 14s · $0.42 · 42 tok/s    ✗ Bash    Burn $11/h → $56 by 17:05
++97 −37 in 2 files · 3 commits today    (🤖 5 · $3.43)
 Tokens 1.9M (in 12k · out 210k · cache 1.7M)    (  cache 59m left)
 ```
 
@@ -108,18 +108,18 @@ shows as a light quarter, not a whole cell.
 
 **3. The prompt.** The mark says what the session does: green and turning while Claude works, `◉ needs you` while a
 permission prompt or a question waits for you, `○` while it waits for your next prompt. Then the prompt's number, how
-long it has taken, what it has cost so far and how fast the last answer was written. Then the skill at work, the last
-call that failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window costs
+long it has taken, what it has cost so far and how fast the last answer was written. Then the last call that
+failed (`✗`) and the calls that were refused (`⊘`). Last, the burn rate: what the current 5-hour window costs
 an hour, and where it ends up when the window resets. The tools at work and what else went wrong (API errors, failing
 hooks, MCP servers that dropped) are in the Session panel.
 
 **4. The work.** `+97 −37 in 2 files`: the lines Claude and its agents changed in the project's repository, in files
-git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count.
-Your commits today in this repository. Then the pills: the agents of the session and what they cost (purple while one
-runs), and the skills it used and what the work under them cost (a book); the Agents and Session panels above the prompt
-name them. A skill's cost is that of the answers Claude Code marks as written under it, at API prices: part of the
-session's cost, not on top of it. What an agent does under a skill is in the agents' cost. Claude's todo list is in the
-Session panel.
+git does not ignore; what they write elsewhere for their own work, such as scripts in a scratchpad, does not count. The
+changes a shell command makes (`sed -i`, `cat > file`, a script) count as edits do, except where git itself moves the
+tree: a pull, a switch of branches, a stash. Claude Code logs the lines of only the first five files a command changes, so
+after a command that changes more, all the files are counted but not all the lines. Then your commits today in this
+repository, and a pill with the agents of the session, a workflow's among them, and what they cost (purple while one
+runs); the Agents panel above the prompt names them. Claude's todo list and the skills it used are in the Session panel.
 
 **5. The tokens and the cache.** The tokens the session used, without its agents': `in`, the input that did not go
 through the prompt cache, `out`, what Claude wrote, and `cache`, what was written to the cache and read from it, in the
@@ -138,8 +138,8 @@ mouse: `ctrl+x tab` to the band, then Enter.
 |---|---|
 | **Project** | this project over all its sessions: since when its transcripts go back · cost and tokens · sessions and the cost of one · time with Claude and per session · your commits, today among them |
 | **Totals** | all your projects: the session · today, and how it compares with your average day · this week · the last 30 days · the last 6 months, each with its cost and tokens |
-| **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. Up to 10 lines (fewer in a short window), then `+N more` |
-| **Session** | what Claude means to do, does and did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); the tools at work, with the file or pattern they work on (`now  ◐ Edit refund.py · ◐ Bash ×2`); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it used, by their full names, with what the work under each cost (`superpowers:brainstorming · $1.12`; no sum where no answer is marked with the skill), each a pink pill like the book pill under the prompt that counts them |
+| **Agents** | the session's agents, those that ended too: how many, how many run and what they all cost; then a line each, the running first, then the newest: its type and what it does, how its tokens grew, its context, cost, time and tokens. A workflow is a line too: its name, the phase it is in (`phase 1 of 3 Critics`), how many of the agents it started are done and what they all cost; while it runs, its agents are under it, each with the tool it runs now and what for (`critic:runtime  Bash · Run the test suite`). Up to 10 lines (fewer in a short window), then `+N more` |
+| **Session** | what Claude means to do, does and did: its todo list, a line each (`✓` done, `▸` at work, `·` waiting); the tools at work, with the file or pattern they work on (`now  ◐ Edit refund.py · ◐ Bash ×2`); what went wrong in the session (`alarms  API 529 ×2 · hook ✗ Stop ×3 · MCP ✗ jira`); every tool it used, from the most used, with how many of its calls failed (`Bash ×7 (1✗)`), the Skill tool left out as the next line names what it loaded; then the skills it used, by their full names, with what the work under each cost (`superpowers:brainstorming · $1.12`; no sum where no answer is marked with the skill), each a pink pill. A skill's cost is that of the answers Claude Code marks as written under it, at API prices: part of the session's cost, not on top of it; what an agent does under a skill is in the agents' cost |
 
 ### Agent rows
 
@@ -185,7 +185,9 @@ echo '{"issueUrl":"https://example.atlassian.net/browse/{key}"}' | claude plugin
 - **From Claude Code:** the model, the folder, the context window, the usage limits, the session's cost, the prompt
   cache, the agents with their cost, and whether the session works or waits.
 - **From the transcripts** in `~/.claude/projects`: the prompt, the tools, the todos, the session's name and the lines
-  changed, read from where the previous read stopped. All sessions are summed up in the background every five
+  changed, read from where the previous read stopped. Also the agents Claude Code does not list: a workflow's, and those
+  from before the mod was loaded. An agent has one id in both places; where Claude Code lists it, its entry is taken.
+  The cost of the others is counted from their tokens at API prices. All sessions are summed up in the background every five
   minutes and cached per file in `~/.cache/claude-code-statusline-mod`; the first count reads your whole history and
   can take a minute, and the totals show once it is done. Costs are counted as
   [ccusage](https://github.com/ryoppippi/ccusage) counts them.

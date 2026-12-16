@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { barQuarters, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from '../hooks/format'
-import { burnRate, costOf, mondayOf, parseFile, skillCosts, skillsCost, summarize } from '../hooks/totals'
+import { burnRate, costOf, mondayOf, parseFile, skillCosts, summarize } from '../hooks/totals'
 import type { FileUsage, Prices } from '../hooks/totals'
 import { applyLine, lineDiff, newState, speed, toolsAtWork, wholeLines } from '../hooks/transcript'
 
@@ -82,6 +82,36 @@ test('the transcript gives the prompt, its tools, todos, files, title and speed'
   expect(s.title).toBe('My name')
 })
 
+test('what a Bash command changed counts as an edit does, from the diff Claude Code logs with its result', () => {
+  const s = newState()
+  const bash = (id: string, command: string, bashEditDiff: unknown) => {
+    applyLine(s, line({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } }), SID)
+    applyLine(s, line({ type: 'user', toolUseResult: { stdout: '', bashEditDiff }, message: { content: [{ type: 'tool_result', tool_use_id: id }] } }), SID)
+  }
+  const file = (filePath: string, ...lines: string[]) => ({ filePath, hunks: [{ lines }] })
+  bash('b1', "cat > /repo/Fps.java <<'EOF'", { files: [file('/repo/Fps.java', '+a', '+b')], moreFiles: 0, changedFiles: ['/repo/Fps.java'] })
+  bash('b2', "sed -i '' s/a/c/ /repo/Fps.java", { files: [file('/repo/Fps.java', '-a', '+c', ' b')], moreFiles: 0 })
+  expect(s.files).toEqual({ '/repo/Fps.java': [3, 1] })
+  // past its first five files a command logs names alone, or their counts where Claude Code gives them
+  bash('b3', 'python3 rename.py', { files: [file('/repo/a', '+1')], moreFiles: 2, changedFiles: ['/repo/a', '/repo/b', '/repo/c'], changedLines: [null, null, { added: 4, removed: 2 }] })
+  expect(s.files).toEqual({ '/repo/Fps.java': [3, 1], '/repo/a': [1, 0], '/repo/b': [0, 0], '/repo/c': [4, 2] })
+})
+
+test('what git itself moves, such as a pull or a branch switch, is not the session\'s work', () => {
+  const changed = (command: string) => {
+    const s = newState()
+    applyLine(s, line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'g', name: 'Bash', input: { command } }] } }), SID)
+    const bashEditDiff = { files: [{ filePath: '/repo/a', hunks: [{ lines: ['+1'] }] }], moreFiles: 0 }
+    applyLine(s, line({ type: 'user', toolUseResult: { bashEditDiff }, message: { content: [{ type: 'tool_result', tool_use_id: 'g' }] } }), SID)
+
+    return Object.keys(s.files).length === 1
+  }
+  expect(['git pull', 'cd /repo && git checkout main', 'git -C /repo stash push -m wip', 'git switch main', 'git reset --hard HEAD~1'].map(changed))
+    .toEqual([false, false, false, false, false])
+  expect(['git checkout -b fix && ./gen.sh', 'git switch -c fix; ./gen.sh', 'git stash list; ./gen.sh', 'git merge-base a b; ./gen.sh', 'echo "git pull" > a'].map(changed))
+    .toEqual([true, true, true, true, true])
+})
+
 test('what went wrong is kept over the whole session: API errors by status, failing hooks by event, MCP servers that dropped', () => {
   const s = newState()
   const feed = (...recs: Record<string, unknown>[]) => recs.forEach(r => applyLine(s, line(r), SID))
@@ -142,7 +172,6 @@ test('the work under each skill is priced from the responses Claude Code marks w
   const reply = (id: string, output: number, more: Record<string, unknown> = {}, content: unknown[] = []) =>
     applyLine(s, line({ type: 'assistant', timestamp: '2026-12-10T10:00:00Z', requestId: id, ...more, message: { id, model, usage: { output_tokens: output }, content } }), SID)
   const load = (skill: string) => [{ type: 'tool_use', id: `t-${skill}`, name: 'Skill', input: { skill } }]
-  expect(skillsCost(s.skills, PRICES)).toBe(0) // none yet
   reply('a', 1000, {}, load('tools:docs')) // the response that loads a skill is not yet its work
   reply('b', 2000, { attributionSkill: 'docs' }) // the same skill, named without its plugin
   reply('b', 2000, { attributionSkill: 'docs' }) // one response logged twice
@@ -154,8 +183,7 @@ test('the work under each skill is priced from the responses Claude Code marks w
   expect(near(costs[0]!.cost, 0.1)).toBe(true)
   expect(near(costs[1]!.cost, 0.05)).toBe(true)
   expect(costs[2]!.cost).toBeNull()
-  expect(near(skillsCost(s.skills, PRICES), 0.15)).toBe(true)
-  expect(skillsCost(s.skills, {})).toBeNull() // the prices are not known
+  expect(skillCosts(s.skills, {})[0]!.cost).toBeNull() // the prices are not known
 })
 
 test('totals: today, the average of earlier days, the week from Monday and each project', () => {

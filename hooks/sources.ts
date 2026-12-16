@@ -3,6 +3,9 @@
 
 import type { EngineInterface } from 'claude-code'
 
+import { parseRun } from './agents'
+import type { Crew, WorkflowRun } from './agents'
+import { firstLine } from './format'
 import { applyLine, newState, addChanged, utf8Length } from './transcript'
 import type { Lines, SessionState } from './transcript'
 import { ownerSession, parseFile, summarize } from './totals'
@@ -112,6 +115,38 @@ async function syncOne($: $, path: string, sessionId: string, state: SessionStat
   next.offset = got.offset
 
   return next
+}
+
+/** What the files beside the transcripts of the session's agents say of them, read once each; a run of a workflow is read
+ * again as its journal grows. */
+export async function syncCrew($: $, transcript: string, data: SessionData, crew: Crew): Promise<Crew> {
+  const dir = transcript.replace(/\.jsonl$/, '')
+  const runs: Crew['runs'] = {}
+  const metas: Crew['metas'] = {}
+  for (const log of Object.keys(data.agents)) {
+    const run = /\/workflows\/([^/]+)\/agent-[^/]+$/.exec(log)?.[1]
+    if (run) {
+      runs[run] ??= await readRun($, dir, run, data.main.workflows[run], crew.runs[run])
+    } else {
+      const meta = crew.metas[log] ?? (await readJson<{ agentType?: string; description?: string }>($, log.replace(/\.jsonl$/, '.meta.json')))
+      if (meta) metas[log] = 'type' in meta ? meta : { type: meta.agentType || 'agent', label: firstLine(meta.description ?? '') }
+    }
+  }
+
+  return { runs, metas }
+}
+
+/** A run is over when its `<id>.json` is there and no older than its journal: a run resumed later adds to the journal. */
+async function readRun($: $, dir: string, id: string, call: { name: string; script: string } | undefined, had: WorkflowRun | undefined): Promise<WorkflowRun> {
+  const path = `${dir}/subagents/workflows/${id}/journal.jsonl`
+  const [end, stat] = await Promise.all([$.fs.stat(`${dir}/workflows/${id}.json`).catch(() => null), $.fs.stat(path).catch(() => null)])
+  const over = !!end && end.mtimeMs >= (stat?.mtimeMs ?? 0)
+  if (had && had.over === over && had.size === stat?.size) return had
+  const journal = (await readGrowth(reader($), path, 0))?.lines ?? []
+  const script = call?.script && !had?.phases.length ? await $.fs.read(call.script).catch(() => '') : ''
+  const run = parseRun(id, journal, call?.name, String(script), over)
+
+  return { ...run, ...(had?.phases.length ? { phases: had.phases } : {}), ...(stat ? { size: stat.size } : {}) }
 }
 
 /** Files the session and its agents changed, with the lines added and removed in each. */

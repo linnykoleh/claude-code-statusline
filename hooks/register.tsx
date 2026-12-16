@@ -10,16 +10,18 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { registerAgentRows } from './agent-row'
+import { agentsOf, agentsSummary } from './agents'
+import type { Crew } from './agents'
 import { dayOf, firstLine, fmtDuration, fmtTokens, fmtUsd, parseTs } from './format'
 import { agentRows, columnWidth, drawPanel, projectColumns, sessionRows, totalsColumns } from './panel'
 import type { AgentEntry } from './panel'
 import { buildRows, drawRows, plainRow } from './rows'
-import type { AgentsSummary, Activity, Limit, Row, Snapshot } from './rows'
+import type { Activity, Limit, Row, Snapshot } from './rows'
 import {
-  branchStatus, changedFiles, countCommits, loadPrices, paths, projectChanges, repoTop, scanTotals, syncSession,
+  branchStatus, changedFiles, countCommits, loadPrices, paths, projectChanges, repoTop, scanTotals, syncCrew, syncSession,
 } from './sources'
 import type { Paths, SessionData } from './sources'
-import { skillCosts, skillsCost } from './totals'
+import { skillCosts } from './totals'
 import type { Prices, Totals } from './totals'
 import { newState, speed, toolsAtWork } from './transcript'
 import type { OpenPanel } from '../types'
@@ -40,6 +42,8 @@ let issueUrl = '' // the plugin's option: the tracker's URL with {key}
 let sessionId = ''
 let transcript = ''
 let session: SessionData = { main: newState(), agents: {} }
+let crew: Crew = { runs: {}, metas: {} }
+let contextWindow = 0
 let frame = 0
 let model = ''
 let effort = ''
@@ -59,7 +63,7 @@ let totalsResets: number | null = null // the end of the 5-hour window the total
 let projectCommits: number | null = null
 let knownLimits: Limit[] = []
 let promptCost = { start: null as number | null, base: null as number | null, cost: null as number | null }
-const agentsSeen = new Map<string, AgentEntry>() // every agent of the session, those Claude Code has dropped too
+const agentsSeen = new Map<string, AgentEntry>() // the agents the engine listed, those it has dropped since too
 const stamps: Record<'frame' | 'git' | 'slow' | 'totals', Stamp> = {
   frame: { at: 0, busy: false },
   git: { at: 0, busy: false },
@@ -125,7 +129,7 @@ export const register: Register = (on, options) => {
       } else {
         await readAgents($)
         const max = Math.max(3, Math.min(10, e.props.maxRows - 4))
-        rows = agentRows([...agentsSeen.values()], await $.clock.now(), frame, e.props.bodyColumns, max)
+        rows = agentRows(agentsNow(await $.clock.now()), crew.runs, await $.clock.now(), frame, e.props.bodyColumns, max)
       }
 
       return (
@@ -193,6 +197,7 @@ async function readSession($: $): Promise<void> {
     // a new session, or /clear: start over
     sessionId = id
     session = { main: newState(), agents: {} }
+    crew = { runs: {}, metas: {} }
     agentsSeen.clear()
     promptCost = { start: null, base: null, cost: null }
     stamps.git.at = stamps.slow.at = 0
@@ -202,7 +207,9 @@ async function readSession($: $): Promise<void> {
   project = root.split('/').filter(Boolean).pop() ?? ''
   transcript = info.transcriptPath
   projectFolder = transcript.split('/').slice(-2, -1)[0] ?? ''
-  if (transcript) session = await syncSession($, transcript, sessionId, session)
+  if (!transcript) return
+  session = await syncSession($, transcript, sessionId, session)
+  crew = await syncCrew($, transcript, session, crew)
 }
 
 async function readGit($: $): Promise<void> {
@@ -312,6 +319,7 @@ async function snapshot($: $): Promise<Snapshot> {
   const activity: Activity =
     status === 'busy' ? 'working' : status === 'waiting' ? 'needs you' : status === 'idle' ? 'waiting' : s.turn?.busy ? 'working' : s.turn ? 'waiting' : ''
   const cost = usage.cost?.usd ?? null
+  contextWindow = usage.context.window ?? contextWindow
   const context = usage.context.percent ?? (usage.context.window ? 0 : null)
 
   return {
@@ -345,8 +353,7 @@ async function snapshot($: $): Promise<Snapshot> {
       : null,
     tokens: s.tokens,
     happened: s.now,
-    agents: agentsSummary(),
-    skills: { count: Object.keys(s.skills).length, cost: skillsCost(s.skills, prices) },
+    agents: agentsSummary(agentsNow(now)),
     added: change.added,
     removed: change.removed,
     files: change.files,
@@ -365,18 +372,9 @@ function turnCost(start: number | null, total: number | null): number | null {
   return start !== null && base !== null && base <= total ? total - base : null
 }
 
-function agentsSummary(): AgentsSummary {
-  const running = [...agentsSeen.values()].filter(a => a.running)
-  const types = new Map<string, number>()
-  for (const a of running) types.set(a.type, (types.get(a.type) ?? 0) + 1)
-  const costs = [...agentsSeen.values()].map(a => a.cost)
-
-  return {
-    running: running.length,
-    runningTypes: [...types.entries()].sort((a, b) => b[1] - a[1]),
-    done: agentsSeen.size - running.length,
-    cost: !costs.length || costs.some(c => c !== null) ? costs.reduce<number>((n, c) => n + (c ?? 0), 0) : null,
-  }
+/** Every agent of the session, for the pill on row 4 and the Agents panel alike. */
+function agentsNow(now: number): AgentEntry[] {
+  return agentsOf([...agentsSeen.values()], session.agents, crew, prices, { model, window: contextWindow }, now)
 }
 
 /** claude-opus-5-5 → Opus 5.5; claude-sonnet-4-5-20250929[1m] → Sonnet 4.5 1M. A display name stays as it is. */

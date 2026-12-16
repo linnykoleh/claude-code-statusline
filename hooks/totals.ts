@@ -74,14 +74,6 @@ export function skillCosts(skills: Record<string, Tokens>, prices: Prices): Skil
   return Object.entries(skills).map(([name, tokens]) => ({ name, cost: Object.keys(tokens).length ? costOf(tokens, prices) : null }))
 }
 
-/** What the work under all the skills cost: zero before the first. */
-export function skillsCost(skills: Record<string, Tokens>, prices: Prices): number | null {
-  const all: Tokens = {}
-  for (const tokens of Object.values(skills)) for (const [model, counts] of Object.entries(tokens)) addTokens(all, model, counts)
-
-  return costOf(all, prices)
-}
-
 /** Usage of one transcript, from its lines. */
 export function parseFile(lines: Iterable<string>, sessionId: string, now: number): FileUsage {
   const out: FileUsage = { days: {}, recent: [], cwd: '', lastTs: null, worked: 0 }

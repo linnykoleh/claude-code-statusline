@@ -149,12 +149,11 @@ function snapshot(t: number, mine: AgentEntry[]): Snapshot {
     promptCost: sent ? turnCost : 0.42, speed: 42,
     cache: { warm: true, expiresAt: (sent ? now : NOW) + 59 * 60_000 + 30_000 },
     tokens: TOKENS,
-    happened: { failed: t >= 10 ? { name: 'Bash', target: '' } : null, denied: {}, skill: '', effort: '' },
+    happened: { failed: t >= 10 ? { name: 'Bash', target: '' } : null, denied: {}, effort: '' },
     agents: {
       running: running.length, runningTypes: Object.entries(types), done: all.length - running.length,
       cost: all.reduce((sum, a) => sum + (a.cost ?? 0), 0),
     },
-    skills: { count: SKILLS.length, cost: SKILLS.reduce((sum, s) => sum + s.cost, 0) },
     added: t >= 16 ? 109 : 97, removed: t >= 16 ? 40 : 37, files: 2, commitsToday: 3,
     totals: {
       generated: NOW, today: { tokens: 21e6, cost: 36 }, avgDayCost: 24, last30: { tokens: 532e6, cost: 745 },
@@ -248,7 +247,7 @@ function band(open: Panel, t: number, s: Snapshot, mine: AgentEntry[]): string {
   } else if (open === 'totals') {
     out.push(panel(totalsColumns(s.totals, { cost: s.cost, tokens: TOKENS }), columnWidth(bodyColumns)))
   } else if (open === 'agents') {
-    out.push(...agentRows([...mine, ...EARLIER], s.now, s.frame, bodyColumns, 10).map(row))
+    out.push(...agentRows([...mine, ...EARLIER], {}, s.now, s.frame, bodyColumns, 10).map(row))
   } else if (open === 'session') {
     out.push(...sessionRows(sessionUse(t, mine), bodyColumns, 15).map(row))
   }

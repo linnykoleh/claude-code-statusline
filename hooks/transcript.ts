@@ -6,13 +6,12 @@ import { parseTs } from './format'
 
 export type Lines = [number, number] // added, removed
 export type Tokens = Record<string, number[]> // model -> counts in the order of tokensOf
-export type RunningTool = { name: string; target: string; start: number | null; file?: string; lines?: Lines }
+export type RunningTool = { name: string; target: string; about?: string; start: number | null; file?: string; lines?: Lines; byGit?: boolean }
 export type Todo = { content: string; status: string; active: string }
 export type Turn = { n: number; start: number; busy: boolean; took: number | null } // ms
 export type TurnNow = {
   failed: { name: string; target: string } | null
   denied: Record<string, number>
-  skill: string
   effort: string
 }
 /** What went wrong over the whole session: API errors by status, failing hooks by event, MCP servers that dropped. */
@@ -29,10 +28,17 @@ export type SessionState = {
   aiTitle: string
   tokens: [number, number, number, number] // input, output, cache written, cache read
   seen: string[]
+  used: Tokens // the same by model, to price an agent's
+  context: number // what its last response read and wrote
+  samples: number[] // the last readings of `context`, one a response
+  started: number | null // an agent's first prompt; older records are copied into its transcript
+  lastTs: number | null
+  did: RunningTool | null // the last tool it started
   prevTs: number | null
   last: { key: string; start: number | null; end: number; out: number } | null
   turn: Turn | null
   files: Record<string, Lines>
+  workflows: Record<string, { name: string; script: string }> // the runs it started, by id, and the script's path
   mcpOk: string[]
   skills: Record<string, Tokens> // the skills the session used, and the tokens of the responses Claude Code marks with each
   alarms: Alarms
@@ -41,24 +47,28 @@ export type SessionState = {
 
 const SEEN_KEEP = 64 // one response is often logged in several records
 const TARGET_LEN = 40
-const RUNNING_TOOL_MS = 15 * 60_000
+export const RUNNING_TOOL_MS = 15 * 60_000
+const SAMPLES_KEEP = 16 // as many as the engine keeps of its agents
 const FILES_KEEP = 1000
 const CREATED = /^Task #(\S+) created successfully/
 const NOT_TOOLS = new Set(['Task', 'Agent', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList'])
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+// a command where git itself moves the working tree to another version: what changed is not the session's work
+const GIT_MOVES =
+  /(?:^|[\n;&|(])\s*git\s+(?:-[cC]\s+\S+\s+)*(?:pull|rebase|revert|cherry-pick|restore|merge(?!-)|reset\s+--hard|stash(?!\s+(?:list|show))|checkout(?!\s+-[bB])|switch(?!\s+-[cC]))\b/
 const INTERRUPTED = '[Request interrupted by user'
 const NOT_PROMPTS = ['<command-', '<local-command-', '<task-notification', '<system-reminder', INTERRUPTED]
 
 type Rec = Record<string, any>
 
 export function newTurnNow(): TurnNow {
-  return { failed: null, denied: {}, skill: '', effort: '' }
+  return { failed: null, denied: {}, effort: '' }
 }
 
 export function newState(): SessionState {
   return {
     offset: 0, running: {}, counts: {}, errors: {}, todos: [], taskIds: {}, creating: {}, title: '', aiTitle: '',
-    tokens: [0, 0, 0, 0], seen: [], prevTs: null, last: null, turn: null, files: {}, mcpOk: [], skills: {},
+    tokens: [0, 0, 0, 0], used: {}, context: 0, samples: [], started: null, lastTs: null, did: null, seen: [], prevTs: null, last: null, turn: null, files: {}, workflows: {}, mcpOk: [], skills: {},
     alarms: { api: {}, hooks: {}, mcp: [] }, now: newTurnNow(),
   }
 }
@@ -110,6 +120,8 @@ export function applyLine(state: SessionState, line: string, sessionId: string):
     // a record of a shape we do not know is skipped
   } finally {
     const ts = parseTs(rec.timestamp)
+    if (ts !== null) state.lastTs = Math.max(state.lastTs ?? ts, ts)
+    if (ts !== null && rec.type === 'user') state.started ??= ts
     if (ts !== null && (rec.type === 'user' || rec.type === 'api-request')) state.prevTs = ts
   }
 }
@@ -168,6 +180,9 @@ function assistant(state: SessionState, rec: Rec): void {
       const [i, o, w, w1h, r] = counts
       const t = state.tokens
       state.tokens = [t[0] + i, t[1] + o, t[2] + w + w1h, t[3] + r]
+      addTokens(state.used, str(msg.model), counts)
+      state.context = i + o + w + w1h + r
+      state.samples = [...state.samples, state.context].slice(-SAMPLES_KEEP)
       if (str(rec.attributionSkill)) addTokens(skillOf(state, rec.attributionSkill), str(msg.model), counts)
     }
     timed(state, key, parseTs(rec.timestamp), Number(usage.output_tokens) || 0)
@@ -181,7 +196,6 @@ function assistant(state: SessionState, rec: Rec): void {
     state.alarms.api[status] = (state.alarms.api[status] ?? 0) + 1
   }
   if (typeof rec.perTurnEffort === 'string' && rec.perTurnEffort) now.effort = rec.perTurnEffort
-  if (typeof rec.attributionSkill === 'string' && rec.attributionSkill) now.skill = rec.attributionSkill
   if (msg.stop_reason === 'end_turn') endTurn(state, parseTs(rec.timestamp))
   else if (msg.stop_reason === 'tool_use' && state.turn) state.turn.busy = true
 }
@@ -227,11 +241,10 @@ function toolUse(state: SessionState, block: Rec, ts: number | null): void {
       tool.file = path
       tool.lines = editLines(name, inp)
     }
-    state.running[id] = tool
-    if (name === 'Skill' && typeof inp.skill === 'string') {
-      state.now.skill = inp.skill
-      if (inp.skill) skillOf(state, inp.skill)
-    }
+    if (typeof inp.command === 'string' && GIT_MOVES.test(inp.command)) tool.byGit = true
+    if (str(inp.description)) tool.about = str(inp.description)
+    state.running[id] = state.did = tool
+    if (name === 'Skill' && typeof inp.skill === 'string' && inp.skill) skillOf(state, inp.skill)
   }
 }
 
@@ -294,13 +307,42 @@ export function lineDiff(old: string[], next: string[]): Lines {
 export function patchLines(result: unknown, path: string): Lines | null {
   const r = result as Rec
   if (!r || typeof r !== 'object' || r.filePath !== path || !Array.isArray(r.structuredPatch)) return null
-  const lines: string[] = []
-  for (const hunk of r.structuredPatch) {
-    for (const line of Array.isArray(hunk?.lines) ? hunk.lines : []) if (typeof line === 'string') lines.push(line)
-  }
-  if (!lines.length && r.type === 'create') return [splitLines(str(r.content)).length, 0]
+  const [added, removed] = hunkLines(r.structuredPatch)
+  if (!added && !removed && r.type === 'create') return [splitLines(str(r.content)).length, 0]
 
-  return [lines.filter(l => l.startsWith('+')).length, lines.filter(l => l.startsWith('-')).length]
+  return [added, removed]
+}
+
+function hunkLines(hunks: unknown): Lines {
+  let added = 0
+  let removed = 0
+  for (const hunk of Array.isArray(hunks) ? hunks : []) {
+    for (const line of Array.isArray(hunk?.lines) ? hunk.lines : []) {
+      if (str(line).startsWith('+')) added++
+      else if (str(line).startsWith('-')) removed++
+    }
+  }
+
+  return [added, removed]
+}
+
+/**
+ * The files a shell command changed in the working tree, from the diff Claude Code logs with its result. It holds the
+ * lines of five files at most; of the others a command changed only the names, so they count as files without lines,
+ * unless it gives their counts too.
+ */
+function commandChanges(result: unknown): Record<string, Lines> {
+  const diff = (result as Rec | undefined)?.bashEditDiff as Rec | undefined
+  const files: Record<string, Lines> = {}
+  if (!diff || typeof diff !== 'object') return files
+  const names: unknown[] = Array.isArray(diff.changedFiles) ? diff.changedFiles : []
+  names.forEach((path, i) => {
+    const counted = diff.changedLines?.[i]
+    if (str(path)) files[str(path)] = [Number(counted?.added) || 0, Number(counted?.removed) || 0]
+  })
+  for (const file of Array.isArray(diff.files) ? diff.files : []) if (str(file?.filePath)) files[file.filePath] = hunkLines(file.hunks)
+
+  return files
 }
 
 export function addChanged(files: Record<string, Lines>, path: string, lines: Lines): void {
@@ -334,6 +376,8 @@ function user(state: SessionState, rec: Rec): void {
   } else if (rec.interruptedMessageId || textOf(content).startsWith(INTERRUPTED)) {
     endTurn(state, ts)
   }
+  const run = rec.toolUseResult
+  if (run && str(run.runId)) state.workflows[run.runId] = { name: str(run.workflowName), script: str(run.scriptPath) }
   const denied = rec.toolDenialKind
   if (typeof denied === 'string' && denied) state.now.denied[denied] = (state.now.denied[denied] ?? 0) + 1
   for (const block of Array.isArray(content) ? content : []) {
@@ -348,6 +392,8 @@ function user(state: SessionState, rec: Rec): void {
         if (!denied) state.now.failed = { name: done.name, target: done.target }
       } else if (done.file) {
         addChanged(state.files, done.file, patchLines(rec.toolUseResult, done.file) ?? done.lines ?? [0, 0])
+      } else if (!done.byGit) {
+        for (const [path, lines] of Object.entries(commandChanges(rec.toolUseResult))) addChanged(state.files, path, lines)
       }
     }
     const created = state.creating[id]

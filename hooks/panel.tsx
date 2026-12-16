@@ -6,6 +6,7 @@
 import type { Color } from 'claude-code'
 
 import { fmtElapsed, spark } from './agent-row'
+import type { WorkflowRun } from './agents'
 import { SPINNER, clip, fmtDuration, fmtTokens, fmtUsd, printable, toolName, widthOf } from './format'
 import { pill, tintOf } from './rows'
 import type { Row, Seg } from './rows'
@@ -77,33 +78,83 @@ export type AgentEntry = {
   window: number
   cost: number | null
   samples: readonly number[]
+  run?: string // the workflow run it belongs to
 }
 
 const dim = (text: string): Seg => ({ text, dim: true })
 const AGENT_TYPE = 20 // the type column, at most
+const RUN_AGENT = 28 // and of a workflow's agents, whose names are the script's
 
 /**
  * The Agents panel: a line of how many there are, how many run and what they cost, then a line an agent, those that
  * run first, then the newest: the mark while it runs, its type and what it does, and at the right how its tokens grew,
- * how full its context is, its cost, time and tokens.
+ * how full its context is, its cost, time and tokens. A workflow is a line too, with its agents under it while it runs.
+ * At most `max` lines after the first, then how many more there are.
  */
-export function agentRows(list: readonly AgentEntry[], now: number, frame: number, width: number, max: number): Row[] {
+export function agentRows(
+  list: readonly AgentEntry[], runs: Record<string, WorkflowRun>, now: number, frame: number, width: number, max: number,
+): Row[] {
   if (!list.length) return [{ left: [[dim('No agents in this session yet.')]] }]
   const running = list.filter(a => a.running).length
   const costs = list.map(a => a.cost).filter((c): c is number => c !== null)
   const head: Seg[] = [dim('agents '), { text: `${list.length}`, bold: true }]
   if (running) head.push(dim(' · '), { text: `${running} running`, color: 'warning' })
   if (costs.length) head.push(dim(` · ${fmtUsd(costs.reduce((a, b) => a + b, 0))}`))
-  const shown = [...list].sort((a, b) => Number(b.running) - Number(a.running) || b.startTime - a.startTime).slice(0, max)
-  const typeWidth = Math.min(AGENT_TYPE, Math.max(...shown.map(a => widthOf(printable(a.type)))))
-  const rows: Row[] = [{ left: [head] }, ...shown.map(a => agentRow(a, now, frame, width, typeWidth))]
-  if (list.length > shown.length) rows.push({ left: [[dim(`+${list.length - shown.length} more`)]] })
+  const alone = list.filter(a => !a.run || !runs[a.run])
+  const typeWidth = typeColumn(alone, AGENT_TYPE)
+  const blocks = alone.map(a => ({ running: a.running, startTime: a.startTime, rows: [agentRow(a, now, frame, width, typeWidth)] }))
+  for (const run of Object.values(runs)) {
+    const agents = list.filter(a => a.run === run.id).sort((a, b) => Number(b.running) - Number(a.running) || a.startTime - b.startTime)
+    if (agents.length) blocks.push(runBlock(run, agents, now, frame, width))
+  }
+  const lines = blocks.sort(runningThenNewest).flatMap(b => b.rows)
+  const rows: Row[] = [{ left: [head] }, ...lines.slice(0, max)]
+  if (lines.length > max) rows.push({ left: [[dim(`+${lines.length - max} more`)]] })
 
   return rows.map(r => ({ ...r, sep: { text: '' } }))
 }
 
+const runningThenNewest = (a: { running: boolean; startTime: number }, b: { running: boolean; startTime: number }) =>
+  Number(b.running) - Number(a.running) || b.startTime - a.startTime
+const typeColumn = (list: readonly AgentEntry[], most: number) => Math.min(most, Math.max(0, ...list.map(a => widthOf(printable(a.type)))))
+const turning = (runs: boolean, frame: number): Seg => (runs ? { text: `${SPINNER[frame % SPINNER.length]} `, color: 'warning' } : { text: '  ' })
+
+/** A workflow: its name and the phase it is in, how many of the agents it started so far are done, and what they all
+ * cost, took and hold; then its agents, while any runs. */
+function runBlock(run: WorkflowRun, agents: readonly AgentEntry[], now: number, frame: number, width: number) {
+  const running = agents.some(a => a.running)
+  const startTime = Math.min(...agents.map(a => a.startTime))
+  const ended = running ? now : Math.max(...agents.map(a => a.endedAt ?? now))
+  const mine = Object.values(run.agents)
+  const done = mine.filter(a => a.state === 'done').length
+  const failed = mine.filter(a => a.state === 'failed').length
+  const costs = agents.map(a => a.cost).filter((c): c is number => c !== null)
+  const right: Seg[] = [dim(`${done} of ${mine.length} done`)]
+  if (failed) right.push(dim(' · '), { text: `${failed} failed`, color: 'error' })
+  if (costs.length) right.push(dim(` · ${fmtUsd(costs.reduce((a, b) => a + b, 0))}`))
+  right.push(dim(` · ${fmtElapsed(ended - startTime)} · ↓ ${fmtTokens(agents.reduce((n, a) => n + a.tokens, 0))}`))
+  const phase = mine.filter(a => a.state === 'open').pop()?.phase
+  const at = phase ? run.phases.indexOf(phase) + 1 : 0
+  const phaseSegs: Seg[] = running && phase ? [dim(at ? `  phase ${at} of ${run.phases.length} ` : '  phase '), { text: printable(phase) }] : []
+  const free = width - 2 - 'workflow  '.length - 2 - textWidth(right)
+  const kept = free - textWidth(phaseSegs) >= 12 ? phaseSegs : []
+  const name = clip(run.name, Math.max(8, free - textWidth(kept)))
+  const typeWidth = typeColumn(agents, RUN_AGENT)
+
+  return {
+    running, startTime,
+    rows: [
+      { left: [[turning(running, frame), { text: 'workflow', color: 'permission' }, { text: `  ${name}` }, ...kept]], right: [right] },
+      ...(running ? agents.map(a => indented(agentRow(a, now, frame, width - 2, typeWidth))) : []),
+    ] as Row[],
+  }
+}
+
+const textWidth = (segs: readonly Seg[]) => widthOf(segs.map(x => x.text).join(''))
+const indented = (r: Row): Row => ({ ...r, left: [[{ text: '  ' }, ...r.left[0]!]] })
+
 function agentRow(a: AgentEntry, now: number, frame: number, width: number, typeWidth: number): Row {
-  const mark: Seg = a.running ? { text: `${SPINNER[frame % SPINNER.length]} `, color: 'warning' } : { text: '  ' }
+  const mark = turning(a.running, frame)
   const type = clip(a.type, typeWidth).padEnd(typeWidth)
   const right = (withSpark: boolean): Seg[] => {
     const items: Seg[][] = []
@@ -121,11 +172,11 @@ function agentRow(a: AgentEntry, now: number, frame: number, width: number, type
   }
   const fixed = widthOf(mark.text) + widthOf(type) + 2 + 2 // the gap before the label and before the right side
   let rightSegs = right(true)
-  if (width - fixed - widthOf(rightSegs.map(x => x.text).join('')) < 12) rightSegs = right(false)
-  const room = Math.max(8, width - fixed - widthOf(rightSegs.map(x => x.text).join('')))
+  if (width - fixed - textWidth(rightSegs) < 12) rightSegs = right(false)
+  const room = Math.max(8, width - fixed - textWidth(rightSegs))
 
   return {
-    left: [[mark, { text: type, color: 'permission' }, { text: '  ' }, { text: clip(a.label, room) }]],
+    left: [[mark, { text: type, color: 'permission' }, { text: '  ' }, a.run ? dim(clip(a.label, room)) : { text: clip(a.label, room) }]],
     right: [rightSegs],
   }
 }

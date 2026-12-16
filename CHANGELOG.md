@@ -2,6 +2,19 @@
 
 Each version is a `vX.Y.Z` tag; the mod's version is `version` in `.claude-plugin/plugin.json`.
 
+## 2.12.0 — 2026-12-16
+
+- **The lines changed count what shell commands change too**: `sed -i`, `cat > file`, a script. Only the edit tools
+  counted before, so a session that wrote its code through Bash showed `+0 −0 in 0 files`. What git itself moves, such as
+  a pull or a switch of branches, is left out. Claude Code logs the lines of only the first five files a command changes:
+  after one that changes more, all its files are counted but not all the lines.
+- **The agents of a workflow are in the Agents panel and in the robot pill**, with their cost: a line for the workflow
+  with the phase it is in and how many of its agents are done, and while it runs a line for each of them with what it
+  does now. Claude Code does not list these agents to a mod, so they are read from their transcripts. So are the agents
+  from before the mod was loaded: a resumed session no longer starts at `🤖 0`.
+- **The burn rate's projection has no `~`**: `Burn $11/h → $56 by 18:00`.
+- **The skills are in the Session panel alone**: the book pill is gone from row 4 and the skill at work from row 3.
+
 ## 2.11.0 — 2026-12-16
 
 - **The tools at work moved from row 3 into the Session panel**, on a `now` line after the todo list: `◐ Edit refund.py ·

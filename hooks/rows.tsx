@@ -43,7 +43,6 @@ export type Snapshot = {
   tokens: SessionState['tokens']
   happened: TurnNow | null
   agents: AgentsSummary
-  skills: { count: number; cost: number | null } // the skills the session used; the Session panel names them
   added: number
   removed: number
   files: number
@@ -134,12 +133,12 @@ export function identityRow(s: Snapshot, columns = Infinity): Row {
   return { left, right }
 }
 
-// --- pills: row 1's time and cost; row 2's gauges; row 4's agents and skills; row 5's prompt cache ---
+// --- pills: row 1's time and cost; row 2's gauges; row 4's agents; row 5's prompt cache ---
 
 // Rounded ends and icons from a Nerd Font (Powerline Extra and Font Awesome 4, in every Nerd Font since v2).
 const CAP_L = '\ue0b6'
 const CAP_R = '\ue0b4'
-const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254', skills: '\uf02d' }
+const ICON = { sun: '\uf185', cloud: '\uf0c2', storm: '\uf0e7', cache: '\uf254' }
 const ROBOT = '🤖' // the agents' pill: an emoji, which every terminal can draw
 // after an icon two spaces: a Nerd Font that is not Mono draws its icons wider than a cell, over the next one
 const AFTER_ICON = '  '
@@ -212,14 +211,6 @@ function agentsPill(s: Snapshot): Part {
   return pill(TINTS[s.light ? 'light' : 'dark'][a.running ? 'purple' : 'neutral'], inner)
 }
 
-/** The skills the session used: how many there are and what the work under them cost, zeros before the first, as the
- * agents' pill says of the agents; the Session panel names them. */
-function skillsPill(s: Snapshot): Part {
-  const { count, cost } = s.skills
-
-  return pill(tintOf('pink', s.light), [dim(`${ICON.skills}${AFTER_ICON}${count}${cost === null ? '' : ` · ${fmtUsd(cost)}`}`)])
-}
-
 export function gaugesRow(s: Snapshot): Row {
   const tint = TINTS[s.light ? 'light' : 'dark']
   const pills: Part[] = []
@@ -257,13 +248,9 @@ function turnPart(s: Snapshot): Part {
 }
 
 export function nowRow(s: Snapshot): Row {
-  const busy = s.activity === 'working' || s.activity === 'needs you'
   const happened = s.happened
   const before: Part[] = [turnPart(s)]
   if (s.activity === 'needs you') before.push([paint('permission', 'needs you', { bold: true })])
-  if (busy && happened?.skill) {
-    before.push([dim('skill '), paint('suggestion', clip(happened.skill.split(':').pop(), 30))])
-  }
   const after: Part[] = []
   if (happened?.failed) {
     const f = happened.failed
@@ -285,7 +272,7 @@ function burnPart(s: Snapshot): Part {
   const burn = s.totals?.burn
   if (!burn || burn.ends <= s.now) return []
 
-  return [{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ~${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]
+  return [{ text: 'Burn ' }, dim(`${fmtUsd(burn.perHour)}/h → ${fmtUsd(burn.projected)} by ${clockOf(burn.ends)}`)]
 }
 
 // --- row 4: the work ---
@@ -295,7 +282,7 @@ export function workRow(s: Snapshot): Row {
   work.push(dim(` in ${s.files} file${s.files === 1 ? '' : 's'}`))
   if (s.commitsToday !== null) work.push(dim(` · ${s.commitsToday} commit${s.commitsToday === 1 ? '' : 's'} today`))
 
-  return { left: [work, agentsPill(s), skillsPill(s)] }
+  return { left: [work, agentsPill(s)] }
 }
 
 // --- row 5: the tokens and the prompt cache ---
